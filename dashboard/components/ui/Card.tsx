@@ -23,7 +23,7 @@ export function Card({
   return (
     <section className={`bg-surface border border-border rounded-lg ${className}`}>
       {(title || actions) && (
-        <div className="flex items-start justify-between gap-4 px-5 py-4 border-b border-border">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4 px-5 py-4 border-b border-border">
           <div className="min-w-0">
             {title && (
               <h2 className="text-sm font-semibold text-text-primary flex items-center gap-2">
@@ -33,7 +33,7 @@ export function Card({
             )}
             {description && <p className="text-xs text-text-secondary mt-1">{description}</p>}
           </div>
-          {actions && <div className="flex items-center gap-2 flex-shrink-0">{actions}</div>}
+          {actions && <div className="flex flex-wrap items-center gap-2 sm:flex-shrink-0">{actions}</div>}
         </div>
       )}
       {children !== undefined && children !== null && children !== false && <div className={flush ? '' : 'p-5'}>{children}</div>}

@@ -100,7 +100,7 @@ export function NodeOutages({ nodeId }: { nodeId: string }) {
       ) : (
         <div className="mt-4 divide-y divide-border border-t border-border">
           {outages.map(o => (
-            <div key={o.id} className="flex items-center justify-between gap-3 py-2.5 text-sm">
+            <div key={o.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2.5 text-sm">
               <div className="text-text-primary">
                 {when(o.started_at)} <span className="text-text-muted">to</span> {o.ended_at ? when(o.ended_at) : 'now'}
                 {o.planned && (

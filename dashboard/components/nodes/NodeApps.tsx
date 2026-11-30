@@ -58,7 +58,7 @@ export function NodeApps({ nodeId, containers, canEdit, online }: {
       ) : (
         <div className="divide-y divide-border">
           {sorted.map(c => (
-            <div key={c.name} className="flex items-center justify-between gap-3 px-5 py-3">
+            <div key={c.name} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
               <div className="min-w-0">
                 <div className="text-sm text-text-primary flex items-center gap-2">
                   {c.name}
@@ -70,7 +70,7 @@ export function NodeApps({ nodeId, containers, canEdit, online }: {
                   {c.ports && <span className="font-mono"> · {c.ports}</span>}
                 </div>
               </div>
-              <div className="flex items-center gap-1 flex-shrink-0">
+              <div className="flex items-center gap-1 sm:flex-shrink-0">
                 <StatusBadge status={c.state === 'exited' ? 'failed' : c.state} label={c.state} />
                 {canEdit && (
                   <>

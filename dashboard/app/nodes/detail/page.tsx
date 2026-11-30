@@ -299,7 +299,7 @@ export default function NodeDetailPage() {
         ) : (
           <div className="divide-y divide-border">
             {projects.map(project => (
-              <Link key={project.id} href="/projects" className="flex items-center justify-between gap-3 px-5 py-3 hover:bg-surface-hover transition-colors">
+              <Link key={project.id} href="/projects" className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 hover:bg-surface-hover transition-colors">
                 <div className="min-w-0">
                   <div className="text-sm text-text-primary">{project.name}</div>
                   {project.domain && <div className="text-xs text-text-secondary font-mono truncate">{project.domain}</div>}

@@ -174,8 +174,8 @@ export default function GitHubPage() {
         ) : (
           <div className="divide-y divide-border">
             {allowed.map(r => (
-              <div key={r.id} className="flex items-center justify-between px-5 py-3">
-                <div className="flex items-center gap-2 min-w-0">
+              <div key={r.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
+                <div className="flex flex-wrap items-center gap-2 min-w-0">
                   <span className="text-sm text-text-primary font-mono truncate">{r.repository}</span>
                   <Badge>{r.environment}</Badge>
                   {!r.enabled && <Badge tone="danger">disabled</Badge>}
@@ -217,8 +217,8 @@ export default function GitHubPage() {
         ) : (
           <div className="divide-y divide-border">
             {tokens.map(t => (
-              <div key={t.id} className="flex items-center justify-between px-5 py-3">
-                <div className="flex items-center gap-3">
+              <div key={t.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
+                <div className="flex items-center gap-3 min-w-0">
                   <Key className="h-4 w-4 text-text-muted flex-shrink-0" />
                   <div>
                     <div className="text-sm text-text-primary">{t.label}</div>

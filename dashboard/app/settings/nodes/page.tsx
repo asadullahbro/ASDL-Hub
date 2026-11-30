@@ -279,7 +279,7 @@ function Placement() {
 
         {balanced && (
           <div className="space-y-3">
-            <div className="flex items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="text-xs text-text-secondary">Apps already running stay where they are until you rebalance. Pinned apps never move.</p>
               <Button loading={busy === 'preview'} onClick={preview}>Preview rebalance</Button>
             </div>
