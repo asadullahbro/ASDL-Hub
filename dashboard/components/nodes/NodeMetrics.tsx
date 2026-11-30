@@ -15,7 +15,11 @@ const RANGES = [
 
 // A gap longer than this between two readings means the node was not reporting, so the line is broken there
 // instead of drawing a straight run across the outage.
+// Long ranges are averaged down to ~300 points by the API, so the spacing between points grows with the range;
+// the threshold grows with it (2.5 point-widths) or every point of a 7d/14d chart would count as a gap.
 const GAP_MS = 5 * 60 * 1000;
+const API_POINTS = 300;
+const gapFor = (hours: number) => Math.max(GAP_MS, (hours * 3600 * 1000 / API_POINTS) * 2.5);
 
 interface Series {
   title: string;
@@ -23,13 +27,14 @@ interface Series {
   pick: (s: NodeSample) => number;
   max?: number; // fixed top of the axis (percentages); otherwise it follows the data
   digits: number;
+  skipZero?: boolean; // 0 means no reading, not a real zero
 }
 
 const SERIES: Series[] = [
   { title: 'CPU', unit: '%', pick: s => s.cpu_percent, max: 100, digits: 0 },
   { title: 'Memory', unit: '%', pick: s => s.memory_percent, max: 100, digits: 0 },
   { title: 'Load (1 min)', unit: '', pick: s => s.load_1, digits: 2 },
-  { title: 'Ping to the Hub', unit: ' ms', pick: s => s.ping_ms, digits: 0 },
+  { title: 'Ping to the Hub', unit: ' ms', pick: s => s.ping_ms, digits: 0, skipZero: true },
 ];
 
 const W = 600;
@@ -53,7 +58,10 @@ function Chart({ series, samples, from, to, hours }: { series: Series; samples: 
   const box = useRef<HTMLDivElement>(null);
   const [hover, setHover] = useState<number | null>(null);
 
-  const pts = useMemo(() => samples.map(s => ({ t: new Date(s.at).getTime(), v: series.pick(s) })), [samples, series]);
+  const pts = useMemo(
+    () => samples.map(s => ({ t: new Date(s.at).getTime(), v: series.pick(s) })).filter(p => !series.skipZero || p.v > 0),
+    [samples, series],
+  );
   const top = series.max ?? Math.max(1, ...pts.map(p => p.v)) * 1.15;
   const x = (t: number) => PAD + ((t - from) / (to - from)) * (W - 2 * PAD);
   const y = (v: number) => H - PAD - (Math.min(v, top) / top) * (H - 2 * PAD);
@@ -61,13 +69,21 @@ function Chart({ series, samples, from, to, hours }: { series: Series; samples: 
   const path = useMemo(() => {
     let d = '';
     pts.forEach((p, i) => {
-      const gap = i === 0 || p.t - pts[i - 1].t > GAP_MS;
+      const gap = i === 0 || p.t - pts[i - 1].t > gapFor(hours);
       d += `${gap ? 'M' : 'L'}${x(p.t).toFixed(1)},${y(p.v).toFixed(1)}`;
     });
     return d;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pts, from, to, top]);
+  }, [pts, from, to, top, hours]);
 
+  if (pts.length === 0) {
+    return (
+      <div>
+        <h3 className="text-xs font-medium text-text-primary mb-1.5">{series.title}</h3>
+        <p className="text-xs text-text-muted">No readings in this range.</p>
+      </div>
+    );
+  }
   const last = pts[pts.length - 1];
   const avg = pts.reduce((a, p) => a + p.v, 0) / pts.length;
   const peak = Math.max(...pts.map(p => p.v));
@@ -122,6 +138,10 @@ function Chart({ series, samples, from, to, hours }: { series: Series; samples: 
           </>
         )}
       </div>
+      <div className="mt-1 flex justify-between text-[11px] text-text-muted tabular-nums">
+        <span>{clock(from, hours)}</span>
+        <span>{clock(to, hours)}</span>
+      </div>
     </div>
   );
 }
@@ -129,7 +149,8 @@ function Chart({ series, samples, from, to, hours }: { series: Series; samples: 
 // Load over time for one node. Hidden on a Hub too old to record readings.
 export function NodeMetrics({ nodeId }: { nodeId: string }) {
   const [hours, setHours] = useState(24);
-  const [samples, setSamples] = useState<NodeSample[] | null>(null);
+  const [loaded, setLoaded] = useState<{ hours: number; samples: NodeSample[] } | null>(null);
+  const samples = loaded && loaded.hours === hours ? loaded.samples : null; // never draw one range on another's axis
   const [unavailable, setUnavailable] = useState(false);
 
   useEffect(() => {
@@ -139,7 +160,7 @@ export function NodeMetrics({ nodeId }: { nodeId: string }) {
         .getNodeSamples(nodeId, hours)
         .then(r => {
           if (live) {
-            setSamples(r.samples);
+            setLoaded({ hours, samples: r.samples });
             setUnavailable(false);
           }
         })
@@ -154,7 +175,7 @@ export function NodeMetrics({ nodeId }: { nodeId: string }) {
     };
   }, [nodeId, hours]);
 
-  if (unavailable && samples === null) return null;
+  if (unavailable && loaded === null) return null;
 
   const to = Date.now();
   const from = to - hours * 3600 * 1000;

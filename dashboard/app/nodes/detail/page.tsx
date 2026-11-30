@@ -151,7 +151,11 @@ export default function NodeDetailPage() {
 
 
   const loadAll = useCallback(async () => {
-    if (!id) return;
+    if (!id) {
+      setError('No node selected');
+      setLoading(false);
+      return;
+    }
     try {
       const [nodeRes, healthRes, projectsRes] = await Promise.all([
         api.getNode(id),
@@ -164,9 +168,14 @@ export default function NodeDetailPage() {
       setError(null);
     } catch (err) {
       if (err instanceof ApiError && err.status === 404) {
+        setNode(null);
         setError('Node not found');
       } else {
-        setError(err instanceof Error ? err.message : 'Failed to load node');
+        // A failed 15s refresh keeps the page that is already showing; only a first load shows the error
+        setNode(cur => {
+          if (!cur) setError(err instanceof Error ? err.message : 'Failed to load node');
+          return cur;
+        });
       }
     } finally {
       setLoading(false);
@@ -231,7 +240,7 @@ export default function NodeDetailPage() {
       <TerminalModal nodeId={terminalNodeId} nodeName={node.hostname} onClose={() => setTerminalNodeId(null)} />
 
       <Card>
-        <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-4 text-sm">
+        <div className={`grid grid-cols-2 md:grid-cols-3 gap-4 text-sm ${node.online && wifiSignal > 0 ? 'xl:grid-cols-7' : 'xl:grid-cols-6'}`}>
           <Fact icon={Activity} label="Health">
             <span className={scoreTextColor(healthScore)}>{healthScore} / 100</span>
           </Fact>

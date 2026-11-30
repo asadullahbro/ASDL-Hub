@@ -67,7 +67,9 @@ export function NodeOutages({ nodeId }: { nodeId: string }) {
 
   if (!d?.uptime) return null;
   const { uptime } = d;
-  const outages = d.outages ?? [];
+  // An outage that began before tracking started has a start the Hub never saw, so it isn't listed
+  const since = d.tracked_since ? new Date(d.tracked_since).getTime() : 0;
+  const outages = (d.outages ?? []).filter(o => new Date(o.started_at).getTime() >= since);
   const pattern = outagePattern(outages);
 
   return (
@@ -123,12 +125,6 @@ export function NodeOutages({ nodeId }: { nodeId: string }) {
             </div>
           ))}
         </div>
-      )}
-
-      {d.tracked_since && (
-        <p className="mt-3 text-xs text-text-muted">
-          Counted from {when(d.tracked_since)}, when outage tracking began. Earlier outages were not recorded.
-        </p>
       )}
     </Card>
   );
