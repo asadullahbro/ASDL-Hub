@@ -7,7 +7,7 @@ import { StatusBadge } from '@/components/ui/Badge';
 import { Field, Modal } from '@/components/ui/Modal';
 import { AdminOnly, Input, List, Row, failed, useSettingsToast } from '@/components/settings/common';
 import { api } from '@/lib/api';
-import { EnrollmentToken, Node } from '@/types';
+import { EnrollmentToken, Node, PlacementState, RebalanceMove } from '@/types';
 
 function Enrollment() {
   const { toast } = useSettingsToast();
@@ -195,6 +195,119 @@ function MasterNode({ nodes }: { nodes: Node[] }) {
   );
 }
 
+function Placement() {
+  const { toast } = useSettingsToast();
+  const [state, setState] = useState<PlacementState | null>(null);
+  const [moves, setMoves] = useState<RebalanceMove[] | null>(null);
+  const [busy, setBusy] = useState('');
+
+  const load = () => api.getPlacement().then(setState).catch(() => {});
+  useEffect(() => {
+    load();
+  }, []);
+
+  if (!state) return null;
+  const balanced = state.mode === 'balanced';
+
+  const setMode = async (mode: 'default' | 'balanced') => {
+    setBusy('mode');
+    try {
+      await api.setPlacementMode(mode);
+      setMoves(null);
+      await load();
+      toast('ok', mode === 'balanced' ? 'Apps are now spread across nodes' : 'Back to the master node / healthiest node');
+    } catch (err) {
+      toast('err', failed(err));
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const preview = async () => {
+    setBusy('preview');
+    try {
+      setMoves((await api.previewRebalance()).moves);
+    } catch (err) {
+      toast('err', failed(err));
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const run = async () => {
+    setBusy('run');
+    try {
+      const r = await api.runRebalance();
+      setMoves(null);
+      toast('ok', `Moving ${r.moves.length} app${r.moves.length !== 1 ? 's' : ''}`);
+      setTimeout(load, 3000);
+    } catch (err) {
+      toast('err', failed(err));
+    } finally {
+      setBusy('');
+    }
+  };
+
+  return (
+    <Card
+      title="Placement"
+      description="Where new apps go, and where an app goes when its node fails. Balanced spreads apps over the online nodes in proportion to their RAM, so one node does not end up running everything."
+    >
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="text-xs text-text-secondary">
+            {balanced
+              ? 'Balanced: the node carrying the fewest apps per GB of RAM gets the next one. The master node no longer pulls every app to itself.'
+              : 'Default: the master node if one is set, otherwise the healthiest node.'}
+          </div>
+          <Button variant={balanced ? 'secondary' : 'primary'} loading={busy === 'mode'} onClick={() => setMode(balanced ? 'default' : 'balanced')}>
+            {balanced ? 'Switch to default' : 'Balance across nodes'}
+          </Button>
+        </div>
+
+        <List>
+          {state.nodes.map(n => (
+            <Row key={n.node_id}>
+              <div className="flex-1 min-w-0 text-xs font-medium text-text-primary font-mono">{n.hostname}</div>
+              <div className="text-xs text-text-secondary tabular-nums">
+                {n.apps} app{n.apps !== 1 ? 's' : ''} · {n.memory_gb.toFixed(1)} GB RAM · {n.apps_per_gb.toFixed(2)} per GB
+              </div>
+            </Row>
+          ))}
+          {state.nodes.length === 0 && <Row><span className="text-xs text-text-muted">No nodes online.</span></Row>}
+        </List>
+
+        {balanced && (
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-3">
+              <p className="text-xs text-text-secondary">Apps already running stay where they are until you rebalance. Pinned apps never move.</p>
+              <Button loading={busy === 'preview'} onClick={preview}>Preview rebalance</Button>
+            </div>
+            {moves && (moves.length === 0 ? (
+              <p className="text-xs text-text-secondary">Already balanced: no move would improve it.</p>
+            ) : (
+              <div className="space-y-2">
+                <List>
+                  {moves.map(m => (
+                    <Row key={m.project_id}>
+                      <span className="text-xs text-text-primary">{m.project}</span>
+                      <span className="text-xs text-text-secondary font-mono">{m.from} → {m.to}</span>
+                    </Row>
+                  ))}
+                </List>
+                <div className="flex justify-end gap-2">
+                  <Button onClick={() => setMoves(null)}>Cancel</Button>
+                  <Button variant="primary" loading={busy === 'run'} onClick={run}>Move {moves.length} app{moves.length !== 1 ? 's' : ''}</Button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </Card>
+  );
+}
+
 function AgentUpdate({ nodes }: { nodes: Node[] }) {
   const { toast } = useSettingsToast();
   const [loading, setLoading] = useState(false);
@@ -233,6 +346,7 @@ function NodesSettingsBody() {
     <>
       <Enrollment />
       <MasterNode nodes={nodes} />
+      <Placement />
       <AgentUpdate nodes={nodes} />
     </>
   );

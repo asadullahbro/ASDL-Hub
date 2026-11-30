@@ -198,8 +198,8 @@ func (s *MigrationService) startMigration(project *models.Project, source, targe
 }
 
 func (s *MigrationService) EnforceMasterNode(masterNodeID string) {
-	if masterNodeID == "" {
-		return
+	if masterNodeID == "" || IsBalanced(s.db) {
+		return // balanced placement spreads apps; the master no longer pulls them all
 	}
 
 	var master models.Node

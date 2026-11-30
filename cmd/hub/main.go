@@ -222,6 +222,7 @@ For the command line, run: asdl-hub help
 	settingsService := services.NewSettingsService(database, authService, jwtSecret)
 	settingsService.HashStoredTokens()
 	settingsHandlers := handlers.NewSettingsHandlers(settingsService)
+	placementHandlers := services.NewPlacementHandlers(database, migrationService)
 	statusService := services.NewStatusService(database)
 	authHandlers.CLI = services.NewCLIAuth(authService, settingsService)
 
@@ -736,6 +737,10 @@ echo "Agent updated successfully"
 			settings.DELETE("/tokens/:id", settingsHandlers.RevokeToken)
 			settings.GET("/status-page", statusService.GetSetting)
 			settings.PUT("/status-page", statusService.PutSetting)
+			settings.GET("/placement", placementHandlers.Get)
+			settings.PUT("/placement", placementHandlers.Put)
+			settings.GET("/placement/rebalance", placementHandlers.Preview)
+			settings.POST("/placement/rebalance", placementHandlers.Run)
 			settings.GET("/master-node", settingsHandlers.GetMasterNode)
 			settings.POST("/master-node", settingsHandlers.SetMasterNode)
 			settings.DELETE("/master-node", settingsHandlers.ClearMasterNode)

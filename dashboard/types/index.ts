@@ -550,3 +550,25 @@ export interface StatusReport {
   incidents: StatusIncident[];
   tracked_since: string; // availability is counted from here
 }
+
+export interface NodeBalance {
+  node_id: string;
+  hostname: string;
+  apps: number;
+  memory_gb: number;
+  apps_per_gb: number;
+}
+
+export interface RebalanceMove {
+  project_id: string;
+  project: string;
+  from_node_id: string;
+  from: string;
+  to_node_id: string;
+  to: string;
+}
+
+export interface PlacementState {
+  mode: 'default' | 'balanced';
+  nodes: NodeBalance[];
+}

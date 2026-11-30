@@ -208,6 +208,12 @@ func (h *DeployHandler) targetNode(project *models.Project) (*models.Node, error
 }
 
 func (h *DeployHandler) bestNode() (*models.Node, error) {
+	if services.IsBalanced(h.db) {
+		if n := services.BalancedNode(h.db); n != nil {
+			return n, nil
+		}
+		return nil, fmt.Errorf("no online nodes available")
+	}
 	var masterSetting models.Setting
 	if h.db.First(&masterSetting, "key = ?", "master_node_id").Error == nil && masterSetting.Value != "" {
 		var master models.Node

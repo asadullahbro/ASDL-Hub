@@ -11,6 +11,9 @@ import {
   NodeDetail,
   NodesUptime,
   NodeSamples,
+  NodeBalance,
+  PlacementState,
+  RebalanceMove,
   StatusReport,
   Migration,
   ProjectHealth,
@@ -491,6 +494,18 @@ setMasterNode: (node_id: string): Promise<{ set: boolean }> =>
 
 clearMasterNode: (): Promise<{ cleared: boolean }> =>
   request('/settings/master-node', { method: 'DELETE' }),
+
+// Placement: default (master, then healthiest) or balanced (spread by RAM)
+getPlacement: (): Promise<PlacementState> => request('/settings/placement'),
+
+setPlacementMode: (mode: 'default' | 'balanced'): Promise<{ mode: string }> =>
+  request('/settings/placement', { method: 'PUT', body: JSON.stringify({ mode }) }),
+
+previewRebalance: (): Promise<{ moves: RebalanceMove[]; nodes: NodeBalance[] }> =>
+  request('/settings/placement/rebalance'),
+
+runRebalance: (): Promise<{ moves: RebalanceMove[] }> =>
+  request('/settings/placement/rebalance', { method: 'POST' }),
 
 // Users
 listUsers: (): Promise<User[]> =>

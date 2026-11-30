@@ -86,6 +86,9 @@ type placementCandidate struct {
 	Uptime7d     float64 // 0-100; negative when the node has no uptime record yet
 	OutagesToday int     // unplanned outages in the last 24 hours
 	IsMaster     bool
+	// Balanced ranks by Load (apps per GB of RAM once this app is added) instead of the master and the score.
+	Balanced bool
+	Load     float64
 }
 
 // score is the node's health score blended with how reliably it has actually stayed up, minus a penalty for
@@ -123,6 +126,9 @@ func rankPlacements(cands []placementCandidate) []placementCandidate {
 		if a.hasHeadroom() != b.hasHeadroom() {
 			return a.hasHeadroom()
 		}
+		if a.Balanced && b.Balanced && a.Load != b.Load {
+			return a.Load < b.Load
+		}
 		if a.IsMaster != b.IsMaster {
 			return a.IsMaster
 		}
@@ -147,6 +153,12 @@ func placementCandidates(db *gorm.DB, project *models.Project, excluded []string
 
 	var master models.Setting
 	hasMaster := db.First(&master, "key = ?", "master_node_id").Error == nil
+	balanced := IsBalanced(db)
+	var counts map[string]int
+	if balanced {
+		hasMaster = false // balancing replaces the master's pull
+		counts = appCounts(db)
+	}
 	since := outageTrackingSince(db, now)
 	dayAgo := now.Add(-24 * time.Hour)
 
@@ -156,6 +168,9 @@ func placementCandidates(db *gorm.DB, project *models.Project, excluded []string
 			continue // its docker run would fail: "port is already allocated"
 		}
 		c := placementCandidate{Node: nodes[i], Uptime7d: -1, IsMaster: hasMaster && nodes[i].ID == master.Value}
+		if balanced {
+			c.Balanced, c.Load = true, appLoad(counts[nodes[i].ID]+1, &nodes[i])
+		}
 		if u := uptimeOf(db, &nodes[i], now, since); u.Uptime7d != nil {
 			c.Uptime7d = *u.Uptime7d
 		}
