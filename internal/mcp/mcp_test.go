@@ -324,3 +324,52 @@ func TestSlowToolOutlivesServerWriteTimeout(t *testing.T) {
 		t.Fatalf("bad answer: %v %v", out, err)
 	}
 }
+
+func TestRevokedNameIsFreeAndRowsAreTidied(t *testing.T) {
+	g := newRig(t)
+	old := g.token("claude", []string{"read"})
+	if ok, _ := g.st.Revoke("claude"); !ok {
+		t.Fatal("revoke")
+	}
+	if rows, _ := g.st.List(); len(rows) != 0 {
+		t.Fatalf("revoked token still listed: %d", len(rows))
+	}
+	// the revoked token says so, and the name can be used again at once
+	if code, out := g.rpc(old, "ping", nil); code != 401 || !strings.Contains(out["error"].(string), "revoked") {
+		t.Fatalf("old token: %d %v", code, out)
+	}
+	fresh := g.token("claude", []string{"read"})
+	if code, _ := g.rpc(fresh, "ping", nil); code != 200 {
+		t.Fatalf("new token with the same name: %d", code)
+	}
+	if code, _ := g.rpc(old, "ping", nil); code != 401 {
+		t.Fatal("old token works again")
+	}
+	// revoked rows are deleted after a week
+	g.token("other", []string{"read"})
+	g.st.Revoke("other")
+	g.st.db.Model(&models.MCPToken{}).Where("name = ?", "other").Update("revoked_at", time.Now().Add(-RevokedKept-time.Hour))
+	g.st.List()
+	var n int64
+	g.st.db.Model(&models.MCPToken{}).Where("name = ?", "other").Count(&n)
+	if n != 0 {
+		t.Fatal("old revoked row kept")
+	}
+}
+
+func TestExpiredTokenIsRemovedNotRevoked(t *testing.T) {
+	g := newRig(t)
+	g.token("short", []string{"read"})
+	g.st.db.Model(&models.MCPToken{}).Where("name = ?", "short").Update("expires_at", time.Now().Add(-time.Minute))
+	if rows, _ := g.st.List(); len(rows) != 1 {
+		t.Fatal("expired token should still be listed")
+	}
+	if ok, _ := g.st.Revoke("short"); !ok {
+		t.Fatal("remove")
+	}
+	var n int64
+	g.st.db.Model(&models.MCPToken{}).Where("name = ?", "short").Count(&n)
+	if n != 0 {
+		t.Fatal("expired row kept")
+	}
+}

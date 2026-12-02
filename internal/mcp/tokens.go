@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
-	"sort"
 	"strings"
 	"time"
 
@@ -121,6 +120,9 @@ func (s *TokenStore) Create(in CreateInput) (*models.MCPToken, string, error) {
 	if in.ExpiresIn < 0 {
 		return nil, "", errors.New("expiry must be positive")
 	}
+	// A revoked token's name is free again: its row only lingers so a client still using it hears "revoked".
+	s.purge()
+	s.db.Where("name = ? AND revoked_at IS NOT NULL", in.Name).Delete(&models.MCPToken{})
 	raw := make([]byte, 32)
 	if _, err := rand.Read(raw); err != nil {
 		return nil, "", err
@@ -170,15 +172,32 @@ func (s *TokenStore) Check(token string) (*Caller, error) {
 	return c, nil
 }
 
+// RevokedKept is how long a revoked token's row stays, so a client still using it is told it was revoked.
+const RevokedKept = 7 * 24 * time.Hour
+
+func (s *TokenStore) purge() {
+	s.db.Where("revoked_at IS NOT NULL AND revoked_at < ?", s.now().Add(-RevokedKept)).Delete(&models.MCPToken{})
+}
+
+// List is every token that isn't revoked (expired ones included, so they can be removed).
 func (s *TokenStore) List() ([]models.MCPToken, error) {
+	s.purge()
 	var rows []models.MCPToken
-	err := s.db.Order("created_at").Find(&rows).Error
+	err := s.db.Where("revoked_at IS NULL").Order("created_at").Find(&rows).Error
 	return rows, err
 }
 
-// Revoke ends a token by name or ID; false when there is no live token like that.
+// Revoke ends a live token at once (it disappears from the list and its name is free again); an expired token is removed.
+// False when there is no such token.
 func (s *TokenStore) Revoke(nameOrID string) (bool, error) {
-	res := s.db.Model(&models.MCPToken{}).Where("(name = ? OR id = ?) AND revoked_at IS NULL", nameOrID, nameOrID).Update("revoked_at", s.now())
+	var row models.MCPToken
+	if err := s.db.First(&row, "(name = ? OR id = ?) AND revoked_at IS NULL", nameOrID, nameOrID).Error; err != nil {
+		return false, nil
+	}
+	if row.ExpiresAt != nil && !s.now().Before(*row.ExpiresAt) {
+		return true, s.db.Delete(&models.MCPToken{}, "id = ?", row.ID).Error
+	}
+	res := s.db.Model(&models.MCPToken{}).Where("id = ?", row.ID).Update("revoked_at", s.now())
 	return res.RowsAffected > 0, res.Error
 }
 
@@ -222,7 +241,6 @@ func (s *TokenStore) HandleList(c *gin.Context) {
 		out = append(out, gin.H{"id": r.ID, "name": r.Name, "scopes": split(r.Scopes), "apps": split(r.Apps), "expires_at": r.ExpiresAt,
 			"created_by": r.CreatedBy, "created_at": r.CreatedAt, "last_used_at": r.LastUsedAt, "calls": r.Calls, "revoked_at": r.RevokedAt})
 	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i]["revoked_at"] == nil && out[j]["revoked_at"] != nil })
 	c.JSON(http.StatusOK, gin.H{"tokens": out, "scopes": Scopes})
 }
 

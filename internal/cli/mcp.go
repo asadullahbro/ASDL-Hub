@@ -15,7 +15,7 @@ const mcpUsage = `asdl-hub mcp: tokens that let an AI assistant (Claude) use the
                   [--apps app1,app2] [--expires 30d|never]
                                       Make a token (shown once). --apps limits it to those apps.
   mcp token list                      Tokens, what they allow, when last used
-  mcp token revoke <name>             End a token at once
+  mcp token revoke <name>             End a token at once (its name is free to use again)
 
 Needs an admin login.`
 
@@ -62,14 +62,14 @@ func (e *env) mcpCmd(c *client, args []string) error {
 			return e.mcpList(c)
 		case "create":
 			return e.mcpCreate(c, args[2:])
-		case "revoke":
+		case "revoke", "delete":
 			if err := needArgs(args, 3, "asdl-hub mcp token revoke <name>"); err != nil {
 				return err
 			}
 			if err := c.do("DELETE", "/mcp/tokens/"+args[2], nil, nil); err != nil {
 				return err
 			}
-			fmt.Fprintf(e.out, "Token %s no longer works.\n", args[2])
+			fmt.Fprintf(e.out, "Token %s is gone; you can use that name again.\n", args[2])
 			return nil
 		}
 	}

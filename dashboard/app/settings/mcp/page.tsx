@@ -16,10 +16,10 @@ const EXPIRY = [
   { days: 90, label: '90 days' },
 ];
 
+const st = (t: MCPToken) => stateOf(t).label;
 const ago = (iso: string) => `${formatDistanceToNow(new Date(iso))} ago`;
 
-function stateOf(t: MCPToken): { label: string; tone: 'success' | 'danger' | 'warning' } {
-  if (t.revoked_at) return { label: 'revoked', tone: 'danger' };
+function stateOf(t: MCPToken): { label: string; tone: 'success' | 'warning' } {
   if (t.expires_at && new Date(t.expires_at) < new Date()) return { label: 'expired', tone: 'warning' };
   return { label: 'active', tone: 'success' };
 }
@@ -63,7 +63,7 @@ function MCPCard() {
   const revoke = async (t: MCPToken) => {
     try {
       await api.revokeMCPToken(t.id);
-      toast('ok', `${t.name} revoked`);
+      toast('ok', st(t) === 'active' ? `${t.name} revoked; you can use that name again` : `${t.name} removed`);
       load();
     } catch (err) {
       toast('err', failed(err));
@@ -97,7 +97,7 @@ function MCPCard() {
                         {t.last_used_at ? `used ${ago(t.last_used_at)}` : 'never used'} · {t.calls} calls · made by {t.created_by || 'unknown'}
                       </div>
                     </div>
-                    {st.label === 'active' && <Button variant="danger" onClick={() => revoke(t)}>Revoke</Button>}
+                    <Button variant="danger" onClick={() => revoke(t)}>{st.label === 'active' ? 'Revoke' : 'Remove'}</Button>
                   </Row>
                 );
               })}
