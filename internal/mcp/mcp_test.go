@@ -373,3 +373,27 @@ func TestExpiredTokenIsRemovedNotRevoked(t *testing.T) {
 		t.Fatal("expired row kept")
 	}
 }
+
+func TestExecScopeIsGuarded(t *testing.T) {
+	g := newRig(t)
+	if _, _, err := g.st.Create(CreateInput{Name: "x", Scopes: []string{"exec"}}); err == nil {
+		t.Fatal("exec made without acknowledgement")
+	}
+	if _, _, err := g.st.Create(CreateInput{Name: "x", Scopes: []string{"exec"}, Apps: []string{"a"}, AckExec: true}); err == nil {
+		t.Fatal("exec combined with an app list")
+	}
+	_, tok, err := g.st.Create(CreateInput{Name: "x", Scopes: []string{"exec"}, AckExec: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ro := g.token("ro", []string{"read", "restart"})
+	if _, isErr := g.tool(ro, "run_command", map[string]any{"node": "tower", "command": "id", "confirm": true}); !isErr {
+		t.Fatal("run_command worked without the exec scope")
+	}
+	if _, isErr := g.tool(tok, "run_command", map[string]any{"node": "tower", "command": "id"}); !isErr {
+		t.Fatal("ran without confirm")
+	}
+	if len(g.wrote()) != 0 {
+		t.Fatalf("wrote: %v", g.wrote())
+	}
+}

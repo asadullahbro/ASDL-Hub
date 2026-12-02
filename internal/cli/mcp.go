@@ -12,7 +12,7 @@ const mcpUsage = `asdl-hub mcp: tokens that let an AI assistant (Claude) use the
 
   mcp scopes                          What each scope allows
   mcp token create <name> --scopes read,logs[,restart,deploy,maintenance,move]
-                  [--apps app1,app2] [--expires 30d|never]
+                  [--apps app1,app2] [--expires 30d|never] [--i-understand-exec]
                                       Make a token (shown once). --apps limits it to those apps.
   mcp token list                      Tokens, what they allow, when last used
   mcp token revoke <name>             End a token at once (its name is free to use again)
@@ -119,6 +119,7 @@ func (e *env) mcpCreate(c *client, args []string) error {
 	scopes := fs.String("scopes", "", "comma separated scopes")
 	apps := fs.String("apps", "", "limit to these apps")
 	expires := fs.String("expires", "never", "30d, 12w or never")
+	ack := fs.Bool("i-understand-exec", false, "confirm the exec scope")
 	pos, err := parseWithPositional(fs, args, 1, "a name: asdl-hub mcp token create <name> --scopes read")
 	if err != nil {
 		return err
@@ -126,11 +127,14 @@ func (e *env) mcpCreate(c *client, args []string) error {
 	if *scopes == "" {
 		return usageError{"--scopes is required (see: asdl-hub mcp scopes)"}
 	}
+	if strings.Contains(","+*scopes+",", ",exec,") && !*ack {
+		return usageError{"the exec scope lets Claude RUN ANY COMMAND AS ROOT on every node: it can read all secrets, delete data and break the Hub.\nIf you really want that, repeat the command with --i-understand-exec (use --expires 7d, and revoke it when done)"}
+	}
 	days, err := parseDays(*expires)
 	if err != nil {
 		return usageError{err.Error()}
 	}
-	body := map[string]interface{}{"name": pos[0], "scopes": splitList(*scopes), "apps": splitList(*apps), "expires_days": days}
+	body := map[string]interface{}{"name": pos[0], "scopes": splitList(*scopes), "apps": splitList(*apps), "expires_days": days, "acknowledge_exec": *ack}
 	var res struct {
 		Token  string   `json:"token"`
 		Scopes []string `json:"scopes"`

@@ -35,6 +35,7 @@ var Scopes = []ScopeInfo{
 	{"deploy", "redeploy an app and roll it back to its previous version", "changes what is running"},
 	{"maintenance", "put a node in or out of maintenance (moves its apps away)", "moves apps"},
 	{"move", "move an app to another node", "downtime while it moves"},
+	{"exec", "RUN ANY SHELL COMMAND on any node", "DANGEROUS: same as root on every node. Can read every secret, delete data, break the Hub"},
 }
 
 func validScope(s string) bool {
@@ -91,6 +92,7 @@ type CreateInput struct {
 	Scopes    []string
 	Apps      []string
 	ExpiresIn time.Duration // 0: never
+	AckExec   bool          // the admin confirmed they understand the exec scope
 	By        string
 }
 
@@ -114,8 +116,11 @@ func (s *TokenStore) Create(in CreateInput) (*models.MCPToken, string, error) {
 	if len(scopes) == 0 {
 		return nil, "", errors.New("give at least one scope (see: asdl-hub mcp scopes)")
 	}
-	if seen["maintenance"] && len(in.Apps) > 0 {
-		return nil, "", errors.New("maintenance works on whole nodes, so it can't be combined with an app list")
+	if (seen["maintenance"] || seen["exec"]) && len(in.Apps) > 0 {
+		return nil, "", errors.New("maintenance and exec work on whole nodes, so they can't be combined with an app list")
+	}
+	if seen["exec"] && !in.AckExec {
+		return nil, "", errors.New("the exec scope runs any command on your servers (same as root); you must acknowledge that explicitly")
 	}
 	if in.ExpiresIn < 0 {
 		return nil, "", errors.New("expiry must be positive")
@@ -208,6 +213,7 @@ type createBody struct {
 	Scopes      []string `json:"scopes"`
 	Apps        []string `json:"apps"`
 	ExpiresDays int      `json:"expires_days"`
+	AckExec     bool     `json:"acknowledge_exec"`
 }
 
 func (s *TokenStore) HandleCreate(c *gin.Context) {
@@ -222,7 +228,7 @@ func (s *TokenStore) HandleCreate(c *gin.Context) {
 			by = user.Username
 		}
 	}
-	row, token, err := s.Create(CreateInput{Name: b.Name, Scopes: b.Scopes, Apps: b.Apps, ExpiresIn: time.Duration(b.ExpiresDays) * 24 * time.Hour, By: by})
+	row, token, err := s.Create(CreateInput{Name: b.Name, Scopes: b.Scopes, Apps: b.Apps, ExpiresIn: time.Duration(b.ExpiresDays) * 24 * time.Hour, By: by, AckExec: b.AckExec})
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return

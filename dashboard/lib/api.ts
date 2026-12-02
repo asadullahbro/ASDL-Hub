@@ -478,7 +478,7 @@ revokeToken: (id: string): Promise<{ revoked: boolean }> =>
 listMCPTokens: (): Promise<{ tokens: MCPToken[]; scopes: MCPScope[] }> =>
   request('/mcp/tokens'),
 
-createMCPToken: (body: { name: string; scopes: string[]; apps: string[]; expires_days: number }): Promise<{ token: string }> =>
+createMCPToken: (body: { name: string; scopes: string[]; apps: string[]; expires_days: number; acknowledge_exec?: boolean }): Promise<{ token: string }> =>
   request('/mcp/tokens', { method: 'POST', body: JSON.stringify(body) }),
 
 revokeMCPToken: (id: string): Promise<{ revoked: boolean }> =>

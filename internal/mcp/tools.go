@@ -551,6 +551,54 @@ var tools = []tool{
 			}
 			return map[string]any{"moving": p.Name, "to": n.Hostname, "job": jobID, "note": "started; follow it with get_job"}, nil
 		}},
+	{name: "run_command", scope: "exec", destructive: true,
+		props: map[string]any{"node": str("node name"), "command": str("the shell command, run by the node's agent (as root)"),
+			"timeout_seconds": integer("10 to 600, default 60"), "confirm": boolean("must be true, and only after the user has seen this exact command and said yes")},
+		required: []string{"node", "command", "confirm"},
+		desc:     "DANGEROUS. Runs a shell command on a node as root. ALWAYS show the user the exact command and the node and get an explicit yes BEFORE calling this; never run commands the user did not ask for; never run anything destructive (rm, drop, kill, reboot, disk or network changes, anything that prints secrets) unless they asked for exactly that.",
+		run: func(c *call) (any, error) {
+			if c.who.Apps != nil {
+				return nil, errors.New("this token is limited to certain apps, so it can't run commands on a node")
+			}
+			cmd := strings.TrimSpace(c.str("command"))
+			if cmd == "" || len(cmd) > 4000 {
+				return nil, errors.New("command is required (up to 4000 characters)")
+			}
+			if !c.flag("confirm") {
+				return nil, errors.New("set confirm to true only after showing the user this exact command and node and getting a yes")
+			}
+			n, err := c.findNode(c.str("node"))
+			if err != nil {
+				return nil, err
+			}
+			if !n.Online {
+				return nil, fmt.Errorf("%s is offline", n.Hostname)
+			}
+			secs := c.num("timeout_seconds", 60, 10, 600)
+			c.s.Logf("mcp EXEC token=%s node=%s command=%q", c.who.Name, n.Hostname, cmd)
+			var res struct {
+				ID string `json:"id"`
+			}
+			body := map[string]any{"node_id": n.ID, "type": "command", "command": cmd, "timeout": secs}
+			if err := c.send("POST", "/jobs", body, &res); err != nil {
+				return nil, err
+			}
+			wait := time.Duration(secs) * time.Second
+			if wait > maxWait {
+				wait = maxWait
+			}
+			out, err := c.wait(res.ID, wait)
+			if out != nil && !c.who.Has("logs") {
+				// the command's output is the point of running it, so it is shown even without the logs scope
+				var l struct {
+					Logs string `json:"logs"`
+				}
+				if c.send("GET", "/jobs/"+url.PathEscape(res.ID)+"/logs", nil, &l) == nil {
+					out["output"] = jobOutput(l.Logs)
+				}
+			}
+			return out, err
+		}},
 	{name: "set_maintenance", scope: "maintenance", destructive: true, props: map[string]any{"node": str("node name"), "enabled": boolean("true to start maintenance, false to end it")}, required: []string{"node", "enabled"},
 		desc: "Put a node in or out of maintenance. Going in moves its apps to other nodes.",
 		run: func(c *call) (any, error) {

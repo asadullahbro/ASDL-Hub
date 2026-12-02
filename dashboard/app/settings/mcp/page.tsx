@@ -35,6 +35,7 @@ function MCPCard() {
   const [days, setDays] = useState(30);
   const [created, setCreated] = useState<{ name: string; token: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [typed, setTyped] = useState('');
 
   const load = () => api.listMCPTokens().then(r => { setTokens(r.tokens); setScopes(r.scopes); }).catch(() => {});
   useEffect(() => {
@@ -42,16 +43,17 @@ function MCPCard() {
     api.getProjects(1, 500).then(r => setApps(r.data.map(p => p.name).sort())).catch(() => {});
   }, []);
 
-  const wholeNode = picked.includes('maintenance');   // works on nodes, so it can't be limited to apps
+  const wantsExec = picked.includes('exec');
+  const wholeNode = picked.includes('maintenance') || wantsExec;   // works on nodes, so it can't be limited to apps
   const toggle = (list: string[], v: string) => (list.includes(v) ? list.filter(x => x !== v) : [...list, v]);
   const endpoint = typeof window !== 'undefined' ? `${window.location.origin}/mcp` : '/mcp';
 
   const create = async () => {
     setBusy(true);
     try {
-      const res = await api.createMCPToken({ name: name.trim(), scopes: picked, apps: wholeNode ? [] : onlyApps, expires_days: days });
+      const res = await api.createMCPToken({ name: name.trim(), scopes: picked, apps: wholeNode ? [] : onlyApps, expires_days: days, acknowledge_exec: wantsExec && typed === 'RUN COMMANDS' });
       setCreated({ name: name.trim(), token: res.token });
-      setName(''); setPicked(['read']); setOnlyApps([]);
+      setName(''); setPicked(['read']); setOnlyApps([]); setTyped('');
       load();
     } catch (err) {
       toast('err', failed(err));
@@ -171,7 +173,19 @@ function MCPCard() {
             </div>
           </fieldset>
 
-          <Button variant="primary" type="submit" disabled={busy || !name.trim() || !picked.length}>Generate token</Button>
+          {wantsExec && (
+            <div className="rounded-md border border-status-red/40 bg-status-red/10 p-3 space-y-2">
+              <p className="text-xs font-semibold text-status-red">Danger: this lets the assistant run ANY command as root on every node.</p>
+              <p className="text-xs text-text-secondary">
+                It can read every secret, delete data, stop apps and break the Hub itself. A leaked token means someone else can do all of that.
+                Use a short expiry, revoke it when you are done, and keep the assistant set to ask you before each tool call.
+              </p>
+              <p className="text-xs text-text-secondary">Type <code className="font-mono">RUN COMMANDS</code> to confirm:</p>
+              <Input value={typed} onChange={e => setTyped(e.target.value)} placeholder="RUN COMMANDS" />
+            </div>
+          )}
+
+          <Button variant="primary" type="submit" disabled={busy || !name.trim() || !picked.length || (wantsExec && typed !== 'RUN COMMANDS')}>Generate token</Button>
         </form>
       </Card>
     </>
