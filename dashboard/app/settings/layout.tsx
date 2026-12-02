@@ -19,7 +19,7 @@ const account: Item[] = [
 const hub: Item[] = [
   { href: '/settings/users', name: 'Users', icon: Users, blurb: 'Who can sign in, and what they can do.' },
   { href: '/settings/tokens', name: 'API tokens', icon: KeyRound, blurb: 'Long-lived tokens for scripts, CI and integrations.' },
-  { href: '/settings/mcp', name: 'Claude (MCP)', icon: Bot, blurb: 'Let an AI assistant look at the Hub, with the access you choose.' },
+  { href: '/settings/mcp', name: 'MCP', icon: Bot, blurb: 'Tokens for AI assistants to use the Hub, with the access you choose.' },
   { href: '/settings/nodes', name: 'Nodes', icon: Server, blurb: 'Adding nodes, the master node and agent updates.' },
   { href: '/settings/system', name: 'System', icon: SlidersHorizontal, blurb: 'Hub updates, the status page and the Nginx routes.' },
 ];
