@@ -22,6 +22,8 @@ import {
   AllNodesHealthResponse,
   ClusterStatus,
   PermanentToken,
+  MCPToken,
+  MCPScope,
   TokenScope,
   NodeHealth,
   AllProjectsHealthResponse,
@@ -471,6 +473,16 @@ generateToken: (name: string, scope: TokenScope, password: string): Promise<{ to
 
 revokeToken: (id: string): Promise<{ revoked: boolean }> =>
   request(`/settings/tokens/${id}`, { method: 'DELETE' }),
+
+// MCP tokens (for Claude)
+listMCPTokens: (): Promise<{ tokens: MCPToken[]; scopes: MCPScope[] }> =>
+  request('/mcp/tokens'),
+
+createMCPToken: (body: { name: string; scopes: string[]; apps: string[]; expires_days: number }): Promise<{ token: string }> =>
+  request('/mcp/tokens', { method: 'POST', body: JSON.stringify(body) }),
+
+revokeMCPToken: (id: string): Promise<{ revoked: boolean }> =>
+  request(`/mcp/tokens/${id}`, { method: 'DELETE' }),
 
 // GitHub token
 getGitHubToken: (): Promise<{ token: string; set: boolean }> =>

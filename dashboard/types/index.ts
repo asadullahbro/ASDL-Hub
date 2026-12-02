@@ -324,6 +324,21 @@ export interface AllProjectsHealthResponse {
 }
 export type TokenScope = 'read' | 'operate' | 'admin';
 
+// A token for an AI assistant's MCP connection.
+export interface MCPScope { name: string; gives: string; risk: string }
+export interface MCPToken {
+  id: string;
+  name: string;
+  scopes: string[];
+  apps: string[];
+  expires_at: string | null;
+  created_by: string;
+  created_at: string;
+  last_used_at: string | null;
+  calls: number;
+  revoked_at: string | null;
+}
+
 export interface PermanentToken {
   id: string;
   name: string;
