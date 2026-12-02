@@ -1,10 +1,14 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/signal"
 	"strconv"
@@ -22,6 +26,7 @@ import (
 	"github.com/asdl/hub/internal/cli"
 	"github.com/asdl/hub/internal/db"
 	"github.com/asdl/hub/internal/embeddedpg"
+	"github.com/asdl/hub/internal/mcp"
 	"github.com/asdl/hub/internal/models"
 	"github.com/asdl/hub/internal/services"
 )
@@ -412,6 +417,28 @@ For the command line, run: asdl-hub help
 		})
 	}
 
+	// MCP endpoint for AI assistants. Its own bearer token (scoped, made with `asdl-hub mcp token create`) decides which
+	// tools work; the tools call this same router as an in-process viewer or operator, never as an admin.
+	mcpTokens := mcp.NewTokenStore(database)
+	mcpServer := mcp.New(mcpTokens, func(role, user, method, path string, body any) (int, []byte) {
+		var rd io.Reader
+		if body != nil {
+			b, _ := json.Marshal(body)
+			rd = bytes.NewReader(b)
+		}
+		req, err := http.NewRequest(method, "/api/v1"+path, rd)
+		if err != nil {
+			return http.StatusBadRequest, []byte(`{"error":"bad request"}`)
+		}
+		req.RemoteAddr = "127.0.0.1:0"
+		req.Header.Set("Content-Type", "application/json")
+		middleware.MarkInternal(req, role, user)
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		return rec.Code, rec.Body.Bytes()
+	})
+	router.Any("/mcp", mcpServer.Handle)
+
 	// PROTECTED API ROUTES - Require JWT authentication with role-based access control
 	protected := router.Group("/api/v1")
 	protected.Use(middleware.Auth(authService))
@@ -423,6 +450,10 @@ For the command line, run: asdl-hub help
 
 		// All authenticated roles
 		protected.GET("/auth/me", authHandlers.Me)
+		// MCP access tokens for AI assistants: made, listed and revoked by admins only.
+		protected.GET("/mcp/tokens", middleware.RequireRole(models.RoleAdmin), mcpTokens.HandleList)
+		protected.POST("/mcp/tokens", middleware.RequireRole(models.RoleAdmin), mcpTokens.HandleCreate)
+		protected.DELETE("/mcp/tokens/:id", middleware.RequireRole(models.RoleAdmin), mcpTokens.HandleRevoke)
 		protected.GET("/auth/cli/request", authHandlers.CLIRequest)
 		protected.POST("/auth/cli/approve", authHandlers.CLIApprove)
 		protected.POST("/auth/cli/deny", authHandlers.CLIDeny)

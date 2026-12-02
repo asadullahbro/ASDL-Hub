@@ -53,6 +53,12 @@ Nodes
                               1 to 8, 1 for one at a time, auto for its hardware's share
   node remove <node>          Forget a node for good (move its apps off first)
 
+Claude access (MCP)
+  mcp scopes                  What each scope of an MCP token allows
+  mcp token create <name> --scopes read,logs[,restart,deploy,maintenance,move]
+                              [--apps a,b] [--expires 30d]   Make a token for Claude (shown once)
+  mcp token list|revoke <name>
+
 Jobs and alerts
   jobs [-n count]             Recent jobs
   job <id>                    A job's status and output
@@ -192,6 +198,8 @@ func (e *env) run(cmd string, args []string) error {
 		return e.app(c, args[0])
 	case "env":
 		return e.envCmd(c, args)
+	case "mcp":
+		return e.mcpCmd(c, args)
 	case "deploy", "redeploy":
 		if err := needArgs(args, 1, "an app name"); err != nil {
 			return err

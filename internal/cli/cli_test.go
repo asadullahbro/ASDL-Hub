@@ -41,3 +41,16 @@ func TestIsSecretKey(t *testing.T) {
 		}
 	}
 }
+
+func TestParseDays(t *testing.T) {
+	for in, want := range map[string]int{"never": 0, "": 0, "30d": 30, "12w": 84, " 7D ": 7} {
+		if got, err := parseDays(in); err != nil || got != want {
+			t.Errorf("parseDays(%q) = %d, %v; want %d", in, got, err, want)
+		}
+	}
+	for _, in := range []string{"30", "d", "-5d", "0d", "9999d", "1h"} {
+		if _, err := parseDays(in); err == nil {
+			t.Errorf("parseDays(%q) accepted", in)
+		}
+	}
+}

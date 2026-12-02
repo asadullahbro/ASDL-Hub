@@ -45,6 +45,7 @@ machine automatically if its own goes down.
 | **Maintenance mode** | Before working on a machine, one click moves its apps to other nodes with no downtime and keeps new ones off it. |
 | **One dashboard** | Nodes with their containers, logs and connection status, apps, jobs with full logs, health, and a web terminal to each machine. |
 | **Command line** | `asdl-hub status`, `apps`, `logs`, `deploy`, `move`, `maintenance`… on the Hub's server or any machine you log in from, and `asdl-agent` on each node. |
+| **AI access (MCP)** | `https://<hub>/mcp` lets Claude look at the Hub and, only if its token allows, restart, deploy or move apps. Tokens carry the scopes you choose (`asdl-hub mcp token create claude --scopes read,logs --apps ai-chat`), can be limited to some apps or expire, and are shown once. Env values are never exposed. |
 | **One-click updates** | The dashboard tells you when a new release is out and installs it for you, verified against the release checksums. |
 
 ## How it works

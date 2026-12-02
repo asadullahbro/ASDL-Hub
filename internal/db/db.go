@@ -91,6 +91,7 @@ func Init(dsn string) (*gorm.DB, error) {
 		&models.AllowedRepo{},
 		&models.GitHubToken{},
 		&models.OIDCDeployment{},
+		&models.MCPToken{},
 	); err != nil {
 		return nil, err
 	}

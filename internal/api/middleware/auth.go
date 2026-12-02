@@ -18,6 +18,13 @@ func ClientOf(c *gin.Context) services.Client {
 
 func Auth(authService *services.AuthService) gin.HandlerFunc {
 	return func(c *gin.Context) {
+		if u := internalCaller(c); u != nil {
+			c.Set("user", u)
+			c.Set("user_id", u.ID)
+			c.Set("session_id", "")
+			c.Next()
+			return
+		}
 		tokenString, viaCookie := TokenFrom(c)
 
 		if tokenString == "" {
