@@ -169,7 +169,7 @@ type setting struct {
 
 var settings = map[string]setting{
 	"PUBLIC_URL":           {desc: "the dashboard's public address (links, OIDC audience)"},
-	"PRODUCTION_MODE":      {desc: "true (the default) for quiet logs; false logs every database query and request detail, for debugging"},
+	"OIDC_EXTRA_AUDIENCES": {desc: "other Hub addresses GitHub deploys may still use, comma-separated (keep the old one here while moving the Hub to a new domain)"},
 	"LOG_LEVEL":            {desc: "debug logs every database query; empty for warnings and errors"},
 	"CORS_ALLOWED_ORIGINS": {desc: "origins allowed to call the API from a browser, comma-separated"},
 	"GIN_MODE":             {desc: "debug for request logging details"},
@@ -187,7 +187,7 @@ var settings = map[string]setting{
 	"DB_NAME":              {desc: "database name", risk: "the Hub won't start if it can't reach its database"},
 	"DB_SSLMODE":           {desc: "database TLS mode", risk: "the Hub won't start if it can't reach its database"},
 	"VPN_NETWORKS":         {desc: "networks allowed to use the node API", risk: "nodes outside them can no longer send heartbeats or take jobs"},
-	"WG_ENDPOINT":          {desc: "address nodes use to reach the Hub", risk: "new nodes get this address; existing nodes keep the old one"},
+	"WG_ENDPOINT":          {desc: "address nodes use to reach the Hub", risk: "every node moves its tunnel to this address on its next heartbeat (agents from 2026-12 on); it must resolve and reach this server"},
 	"WG_HUB_PUBKEY":        {desc: "the Hub's WireGuard public key", risk: "it must match the WireGuard interface, or new nodes can't connect"},
 }
 

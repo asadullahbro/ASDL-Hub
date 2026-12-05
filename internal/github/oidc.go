@@ -7,6 +7,9 @@ import (
 	"fmt"
 	"math/big"
 	"net/http"
+	"os"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 )
@@ -46,6 +49,7 @@ var globalJWKSCache = &jwksCache{}
 // OIDCVerifier verifies GitHub Actions OIDC tokens.
 type OIDCVerifier struct {
 	expectedAudience string
+	extraAudiences   []string
 	cache            *jwksCache
 	httpClient       *http.Client
 }
@@ -53,9 +57,19 @@ type OIDCVerifier struct {
 // NewOIDCVerifier creates a verifier. audience should be your Hub's URL,
 // e.g. "https://hub.example.com". GitHub Actions will set this automatically
 // when the workflow uses the deploy action with hub: <url>.
+//
+// OIDC_EXTRA_AUDIENCES (comma-separated URLs) is also accepted, so workflows
+// still using a Hub's old address keep deploying while it moves domain.
 func NewOIDCVerifier(audience string) *OIDCVerifier {
+	var extra []string
+	for _, a := range strings.Split(os.Getenv("OIDC_EXTRA_AUDIENCES"), ",") {
+		if a = strings.TrimRight(strings.TrimSpace(a), "/"); a != "" {
+			extra = append(extra, a)
+		}
+	}
 	return &OIDCVerifier{
 		expectedAudience: audience,
+		extraAudiences:   extra,
 		cache:            globalJWKSCache,
 		httpClient:       &http.Client{Timeout: 10 * time.Second},
 	}
@@ -106,7 +120,7 @@ func (v *OIDCVerifier) validateClaims(c *OIDCClaims) error {
 	if c.Issuer != GitHubOIDCIssuer {
 		return fmt.Errorf("invalid issuer: %q", c.Issuer)
 	}
-	if c.Audience != v.expectedAudience {
+	if c.Audience != v.expectedAudience && !slices.Contains(v.extraAudiences, strings.TrimRight(c.Audience, "/")) {
 		return fmt.Errorf("invalid audience: %q (expected %q)", c.Audience, v.expectedAudience)
 	}
 	if c.ExpiresAt < now {

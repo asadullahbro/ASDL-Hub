@@ -204,7 +204,7 @@ func (s *NodeService) Heartbeat(c *gin.Context) {
 	recordSample(s.db, &node, req.CPUPercent, heartbeat.Timestamp)
 
 	// The agent shows maintenance mode on its own dashboard.
-	c.JSON(http.StatusOK, gin.H{"status": "ok", "maintenance": node.Maintenance})
+	c.JSON(http.StatusOK, gin.H{"status": "ok", "maintenance": node.Maintenance, "wireguard_endpoint": WireGuardHubEndpoint})
 }
 
 func (s *NodeService) List(c *gin.Context) {
