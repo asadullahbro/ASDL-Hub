@@ -196,7 +196,7 @@ func lastLine(s string) string {
 func (e *env) doctorNodes(r *report, c *client, nodes []node, apps []project) {
 	r.start("Nodes")
 	if len(nodes) == 0 {
-		r.add(levelFail, "No nodes yet, so nothing can run", "Add one: https://docs.asdl.website/hub/add-a-node/")
+		r.add(levelFail, "No nodes yet, so nothing can run", "Add one: https://docs.asdl.online/hub/add-a-node/")
 		return
 	}
 	latestAgent := latestRelease("asadullahbro/asdl-agent")

@@ -86,7 +86,7 @@ export default function NodesPage() {
         actions={
           <>
             <Button variant="ghost" icon={RefreshCw} onClick={loadNodes}>Refresh</Button>
-            <a href="https://docs.asdl.website/hub/add-a-node/" target="_blank" rel="noreferrer">
+            <a href="https://docs.asdl.online/hub/add-a-node/" target="_blank" rel="noreferrer">
               <Button variant="primary" icon={Plus}>Add a node</Button>
             </a>
           </>

@@ -86,7 +86,7 @@ Hub
 Apps and nodes are named by name or ID. Add --json to print the API's answer,
 and --yes (-y) to answer "are you sure?" questions with yes (needed without a terminal).
 On the Hub's server, run commands with sudo; elsewhere, log in first.
-Docs: https://docs.asdl.website/hub/cli/
+Docs: https://docs.asdl.online/hub/cli/
 `
 
 type env struct {

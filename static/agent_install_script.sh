@@ -5,7 +5,7 @@ set -e
 HUB_URL="%s"
 
 # Derive a short slug from the hub URL for namespacing
-# e.g. https://hub.asdl.website -> hub-asdl-website
+# e.g. https://hub.asdl.online -> hub-asdl-website
 HUB_SLUG=$(echo "$HUB_URL" | sed 's|https\?://||' | sed 's|/.*||' | sed 's|[^a-zA-Z0-9]|-|g' | tr '[:upper:]' '[:lower:]' | sed 's|-*$||' | cut -c1-15)
 
 AGENT_BIN="/usr/local/bin/asdl-agent-${HUB_SLUG}"

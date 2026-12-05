@@ -1006,7 +1006,7 @@ func (e *env) removeNode(c *client, name string, yes bool) error {
 	}
 	fmt.Fprintf(e.out, "Removed %s.\n", n.Hostname)
 	if n.Online {
-		fmt.Fprintln(e.out, "Uninstall the agent on that machine: https://docs.asdl.website/hub/add-a-node/#remove-a-node")
+		fmt.Fprintln(e.out, "Uninstall the agent on that machine: https://docs.asdl.online/hub/add-a-node/#remove-a-node")
 	}
 	return nil
 }

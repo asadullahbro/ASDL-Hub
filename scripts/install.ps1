@@ -1,6 +1,6 @@
 # ASDL Hub command-line installer for Windows.
 #
-#   irm https://get.asdl.website/asdl-hub | iex
+#   irm https://get.asdl.online/asdl-hub | iex
 #
 # Installs the asdl-hub command so you can manage a Hub from this machine. The
 # Hub itself (the server) runs on Linux only, so it is not offered here.
@@ -16,7 +16,7 @@ function Install-AsdlHubCli {
     $ProgressPreference = 'SilentlyContinue'   # the progress bar makes downloads very slow in Windows PowerShell
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
     $repo = 'asadullahbro/ASDL-Hub'
-    $docs = 'https://docs.asdl.website/hub/cli/'
+    $docs = 'https://docs.asdl.online/hub/cli/'
 
     Write-Host ''
     Write-Host '  1) ASDL Hub        Linux only, so not available on Windows'

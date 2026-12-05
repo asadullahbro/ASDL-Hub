@@ -3,11 +3,11 @@ set -Eeuo pipefail
 
 # ASDL Hub installer
 # Usage:
-#   curl -fsSL https://get.asdl.website/asdl-hub | sudo bash
+#   curl -fsSL https://get.asdl.online/asdl-hub | sudo bash
 #
 # On Linux it asks whether to install the Hub (the server) or only the
 # asdl-hub command line. On macOS it installs the command line; on Windows
-# use install.ps1 (irm https://get.asdl.website/asdl-hub | iex).
+# use install.ps1 (irm https://get.asdl.online/asdl-hub | iex).
 #
 # Settings (environment, or the first argument: bash -s -- cli):
 #   ASDL_INSTALL      hub or cli: skip the question
@@ -29,7 +29,7 @@ WG_INTERFACE="asdl0"
 WG_PORT_HINT="${ASDL_WG_PORT:-51820}"
 WG_PORT=""  # set by find_free_port
 HUB_PORT="${ASDL_HUB_PORT:-}"  # set by find_free_hub_port if not specified
-DOCS_URL="https://docs.asdl.website/asdl-hub"
+DOCS_URL="https://docs.asdl.online/asdl-hub"
 
 RED='\033[0;31m'
 GREEN='\033[0;32m'
@@ -65,7 +65,7 @@ install_cli() {
     case "$(uname -s)" in
         Linux)  os=linux ;;
         Darwin) os=darwin ;;
-        *) die "No command-line build for $(uname -s). On Windows use PowerShell: irm https://get.asdl.website/asdl-hub | iex" ;;
+        *) die "No command-line build for $(uname -s). On Windows use PowerShell: irm https://get.asdl.online/asdl-hub | iex" ;;
     esac
     case "$(uname -m)" in
         x86_64|amd64)  arch=amd64 ;;

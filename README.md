@@ -9,11 +9,11 @@
 [![Latest release](https://img.shields.io/github/v/release/asadullahbro/ASDL-Hub?color=f29a00&label=release)](https://github.com/asadullahbro/ASDL-Hub/releases/latest)
 [![Build](https://img.shields.io/github/actions/workflow/status/asadullahbro/ASDL-Hub/release.yml?label=build)](https://github.com/asadullahbro/ASDL-Hub/actions)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
-[![Docs](https://img.shields.io/badge/docs-docs.asdl.website-f29a00)](https://docs.asdl.website/hub/overview/)
+[![Docs](https://img.shields.io/badge/docs-docs.asdl.online-f29a00)](https://docs.asdl.online/hub/overview/)
 
-[Documentation](https://docs.asdl.website/hub/overview/) ·
+[Documentation](https://docs.asdl.online/hub/overview/) ·
 [Install](#install) ·
-[Deploy from GitHub](https://docs.asdl.website/hub/deploy-from-github/) ·
+[Deploy from GitHub](https://docs.asdl.online/hub/deploy-from-github/) ·
 [Releases](https://github.com/asadullahbro/ASDL-Hub/releases)
 
 </div>
@@ -76,7 +76,7 @@ it.
 On an Ubuntu or Debian server (amd64 or arm64):
 
 ```bash
-curl -fsSL https://get.asdl.website/asdl-hub | sudo bash
+curl -fsSL https://get.asdl.online/asdl-hub | sudo bash
 ```
 
 The installer asks whether to install the Hub or only the `asdl-hub` command
@@ -90,11 +90,11 @@ To manage a Hub from another machine, install just the command line there. It
 works on Linux, macOS and Windows (the Hub itself needs Linux):
 
 ```bash
-curl -fsSL https://get.asdl.website/asdl-hub | bash        # Linux, macOS: choose "Command line"
+curl -fsSL https://get.asdl.online/asdl-hub | bash        # Linux, macOS: choose "Command line"
 ```
 
 ```powershell
-irm https://get.asdl.website/asdl-hub | iex                 # Windows PowerShell
+irm https://get.asdl.online/asdl-hub | iex                 # Windows PowerShell
 ```
 
 To upgrade, click **Update now** in the dashboard when it says a new release
@@ -102,14 +102,14 @@ is out, or run the same command again; your data and settings are kept. To insta
 a specific version, put it before the project name:
 
 ```bash
-curl -fsSL https://get.asdl.website/v0.10.0/asdl-hub | sudo bash
+curl -fsSL https://get.asdl.online/v0.10.0/asdl-hub | sudo bash
 ```
 
 ## Get started
 
-1. **[Add a node](https://docs.asdl.website/hub/add-a-node/)** — run one command on each machine.
-2. **[Deploy from GitHub](https://docs.asdl.website/hub/deploy-from-github/)** — add a workflow to your repo.
-3. **[Give it a domain](https://docs.asdl.website/hub/domains-and-https/)** — point DNS at the Hub and set the domain on the app.
+1. **[Add a node](https://docs.asdl.online/hub/add-a-node/)** — run one command on each machine.
+2. **[Deploy from GitHub](https://docs.asdl.online/hub/deploy-from-github/)** — add a workflow to your repo.
+3. **[Give it a domain](https://docs.asdl.online/hub/domains-and-https/)** — point DNS at the Hub and set the domain on the app.
 
 From a terminal on the Hub's server:
 
@@ -119,8 +119,8 @@ sudo asdl-hub logs <app>
 sudo asdl-hub move <app> <node>
 ```
 
-See the **[command line docs](https://docs.asdl.website/hub/cli/)**. Everything else is in the
-**[documentation](https://docs.asdl.website/hub/overview/)**.
+See the **[command line docs](https://docs.asdl.online/hub/cli/)**. Everything else is in the
+**[documentation](https://docs.asdl.online/hub/overview/)**.
 
 ## Building from source
 
