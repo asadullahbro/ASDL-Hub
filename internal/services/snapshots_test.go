@@ -102,6 +102,40 @@ func TestSnapshotJobSettledRequiresCommandCompletion(t *testing.T) {
 	}
 }
 
+func TestMoveSnapshotStopsPluginBeforeArchiving(t *testing.T) {
+	dir := t.TempDir()
+	data := filepath.Join(dir, "data")
+	if err := os.MkdirAll(data, 0755); err != nil {
+		t.Fatal(err)
+	}
+	logPath := filepath.Join(dir, "calls")
+	writeFile(t, filepath.Join(dir, "docker"), "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$CALL_LOG\"\ncase \"$1\" in inspect) echo true;; run) printf archive;; esac\n")
+	writeFile(t, filepath.Join(dir, "curl"), "#!/bin/sh\nprintf '%s\\n' upload >> \"$CALL_LOG\"\necho '{\"generation\":1}'\n")
+	for _, name := range []string{"docker", "curl"} {
+		if err := os.Chmod(filepath.Join(dir, name), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pl := ResolvedPlugin{PluginID: "redis", ContainerName: "app-redis", Image: "redis", Snapshot: &SnapshotSpec{DataDir: data, StateDir: filepath.Join(dir, "state"), Before: []string{"redis-cli", "SAVE"}, URL: "http://hub", Token: "token"}}
+	script, env := BuildSnapshotCommand(pl, models.SnapshotMove, "job")
+	cmd := exec.Command("sh", "-c", script)
+	cmd.Env = append(os.Environ(), append(env, "PATH="+dir+":"+os.Getenv("PATH"), "CALL_LOG="+logPath)...)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("snapshot failed: %v\n%s", err, out)
+	}
+	calls := readFile(logPath)
+	appStop := strings.Index(calls, "stop app\n")
+	flush := strings.Index(calls, "exec app-redis redis-cli SAVE\n")
+	pluginStop := strings.Index(calls, "stop app-redis\n")
+	archive := strings.Index(calls, "run --rm ")
+	if appStop < 0 || flush <= appStop || pluginStop <= flush || archive <= pluginStop {
+		t.Fatalf("expected app stop, flush, plugin stop, archive in order; got:\n%s", calls)
+	}
+	if strings.Contains(calls, "start ") {
+		t.Fatalf("source restarted after successful snapshot:\n%s", calls)
+	}
+}
+
 func (e *snapEnv) plugin() ResolvedPlugin {
 	e.t.Helper()
 	for _, pl := range resolvePlugins(e.db, &e.project) {

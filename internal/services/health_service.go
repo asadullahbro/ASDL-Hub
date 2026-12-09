@@ -137,6 +137,22 @@ func (s *HealthService) redeployingInPlace(project *models.Project, node *models
 	return underway && dep.NodeID == project.NodeID && now.Sub(dep.CreatedAt) < redeployLimit
 }
 
+// A planned move can deliberately stop the source while the destination
+// restores its final snapshot. Do not mistake that interval for a crash.
+// Consult the deployment rather than only Migration: its record is created
+// separately and may not yet exist when a health check runs.
+func (s *HealthService) plannedMoveInProgress(project *models.Project) bool {
+	if project.DeploymentID == "" {
+		return false
+	}
+	var dep models.Deployment
+	if s.db.First(&dep, "id = ?", project.DeploymentID).Error != nil {
+		return false
+	}
+	return dep.Trigger == TriggerMigration && dep.NodeID != project.NodeID &&
+		(dep.Status == models.DeploymentStatusPending || dep.Status == models.DeploymentStatusRunning)
+}
+
 // agentReportFresh is how recent the node's last heartbeat must be to trust the container list it carried.
 // Agents beat every 30s.
 const agentReportFresh = 60 * time.Second
@@ -359,7 +375,7 @@ func (s *HealthService) checkAllProjects() {
 		// Being redeployed on its own node right now (a CI deploy swapping the container): not answering is
 		// expected. Failing it over here once replaced a deploy that was about to succeed with a slow move to
 		// another node, and the Hub then removed the good copy.
-		if s.redeployingInPlace(&project, nodes[project.NodeID], time.Now()) {
+		if s.plannedMoveInProgress(&project) || s.redeployingInPlace(&project, nodes[project.NodeID], time.Now()) {
 			if project.HealthStatus != "degraded" {
 				s.db.Model(&project).Update("health_status", "degraded")
 			}
@@ -438,6 +454,10 @@ const failoverCooldown = 30 * time.Minute
 // node. Nodes that already failed to take it over recently are skipped; only
 // when no node is left is the project marked failed.
 func (s *HealthService) handleUnhealthyProject(project *models.Project) {
+	if s.plannedMoveInProgress(project) {
+		log.Printf("⏳ %s has a planned move in progress", project.Name)
+		return
+	}
 	var active int64
 	s.db.Model(&models.Migration{}).
 		Where("project_id = ? AND status IN ?", project.ID,

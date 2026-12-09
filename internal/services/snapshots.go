@@ -98,9 +98,12 @@ func BuildSnapshotCommand(pl ResolvedPlugin, trigger, jobID string) (string, []s
 	fmt.Fprintf(&b, "DATA=%s\nSTATE=%s\n", shellQuote(spec.DataDir), shellQuote(spec.StateDir))
 	if trigger == models.SnapshotMove {
 		fmt.Fprintf(&b, "APP=%s\n", shellQuote(strings.TrimSuffix(pl.ContainerName, "-"+pl.PluginID)))
+		fmt.Fprintf(&b, "PLUGIN=%s\n", shellQuote(pl.ContainerName))
 		b.WriteString("WAS_RUNNING=$(docker inspect -f '{{.State.Running}}' \"$APP\" 2>/dev/null || true)\n")
 		b.WriteString("if [ \"$WAS_RUNNING\" = true ]; then docker stop \"$APP\" >/dev/null; fi\n")
-		b.WriteString("trap '[ \"$WAS_RUNNING\" != true ] || docker start \"$APP\" >/dev/null' EXIT\n")
+		b.WriteString("PLUGIN_WAS_RUNNING=false\n")
+		b.WriteString("restore_source() { [ \"$PLUGIN_WAS_RUNNING\" != true ] || docker start \"$PLUGIN\" >/dev/null; [ \"$WAS_RUNNING\" != true ] || docker start \"$APP\" >/dev/null; }\n")
+		b.WriteString("trap restore_source EXIT\n")
 	}
 	b.WriteString("[ -d \"$DATA\" ] || { echo 'no data folder yet, nothing to snapshot'; exit 1; }\n")
 
@@ -113,10 +116,16 @@ func BuildSnapshotCommand(pl ResolvedPlugin, trigger, jobID string) (string, []s
 		}
 		fmt.Fprintf(&b, "docker exec %s %s\n", shellQuote(pl.ContainerName), strings.Join(args, " "))
 	}
+	if trigger == models.SnapshotMove {
+		// Stop the plugin after its flush hook so it cannot accept writes while
+		// the archive is made or after the destination begins restoring it.
+		b.WriteString("PLUGIN_WAS_RUNNING=$(docker inspect -f '{{.State.Running}}' \"$PLUGIN\" 2>/dev/null || true)\n")
+		b.WriteString("if [ \"$PLUGIN_WAS_RUNNING\" = true ]; then docker stop \"$PLUGIN\" >/dev/null; fi\n")
+	}
 	env = append(env, "ASDL_SNAPSHOT_TOKEN="+spec.Token)
 	b.WriteString("TMP=$(mktemp)\n")
 	if trigger == models.SnapshotMove {
-		b.WriteString("trap 'rm -f \"$TMP\"; [ \"$WAS_RUNNING\" != true ] || docker start \"$APP\" >/dev/null' EXIT\n")
+		b.WriteString("trap 'rm -f \"$TMP\"; restore_source' EXIT\n")
 	} else {
 		b.WriteString("trap 'rm -f \"$TMP\"' EXIT\n")
 	}

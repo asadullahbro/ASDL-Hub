@@ -171,3 +171,30 @@ esac
 		})
 	}
 }
+
+func TestBuildDeployCommand_RemovesFailedNewContainer(t *testing.T) {
+	dir := t.TempDir()
+	state := filepath.Join(dir, "container")
+	fake := `#!/bin/sh
+case "$1" in
+  inspect) if [ "$2" = -f ]; then echo false; else exit 1; fi ;;
+  run) touch "$STATE" ;;
+  rm) rm -f "$STATE" ;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(dir, "docker"), []byte(fake), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "sleep"), []byte("#!/bin/sh\nexit 0\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	script, env := BuildDeployCommand(DeploySpec{Project: &models.Project{Name: "api", Ports: []string{"9000:8000"}}, Image: "img"})
+	cmd := exec.Command("sh", "-c", script)
+	cmd.Env = append(os.Environ(), append(env, "PATH="+dir+":"+os.Getenv("PATH"), "STATE="+state)...)
+	if out, err := cmd.CombinedOutput(); err == nil {
+		t.Fatalf("expected failure: %s", out)
+	}
+	if _, err := os.Stat(state); !os.IsNotExist(err) {
+		t.Fatalf("failed container was not removed: %v", err)
+	}
+}

@@ -70,3 +70,28 @@ func TestInPlaceRestart_WaitsForAFreshReportAfterARealCrash(t *testing.T) {
 		t.Fatalf("once the agent reports it exited, it should be redeployed, got %d jobs", jobs())
 	}
 }
+
+func TestPlannedMoveSuppressesHealthRecoveryWithoutMigrationRecord(t *testing.T) {
+	hs, project, jobs := inPlaceEnv(t, []models.NodeContainer{{Name: "api", State: "exited"}}, time.Now())
+	dep := models.Deployment{ID: "move", ProjectID: "p1", NodeID: "other", Trigger: TriggerMigration, Status: models.DeploymentStatusPending, CreatedAt: time.Now()}
+	if err := hs.db.Create(&dep).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := hs.db.Model(&models.Project{}).Where("id = ?", "p1").Update("deployment_id", dep.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	p := project()
+	if !hs.plannedMoveInProgress(&p) {
+		t.Fatal("pending move should suppress health actions")
+	}
+	hs.handleUnhealthyProject(&p)
+	if jobs() != 0 {
+		t.Fatalf("health recovery queued %d jobs during the move", jobs())
+	}
+	if err := hs.db.Model(&dep).Update("status", models.DeploymentStatusCompleted).Error; err != nil {
+		t.Fatal(err)
+	}
+	if hs.plannedMoveInProgress(&p) {
+		t.Fatal("completed move should not suppress health actions")
+	}
+}
