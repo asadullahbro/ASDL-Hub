@@ -528,7 +528,7 @@ func runWithFakeDockerFS(t *testing.T, script string, env []string, busy []strin
 	fake := `#!/bin/sh
 { echo "CALL"; for a in "$@"; do echo "$a"; done; } >> "` + logFile + `"
 case "$1" in
-  inspect) echo true ;;
+  inspect) if [ "$2" = "-f" ]; then echo true; else exit 1; fi ;;
   image) echo "3000/tcp " ;;
   run)
     if [ "$2" = "--rm" ]; then
