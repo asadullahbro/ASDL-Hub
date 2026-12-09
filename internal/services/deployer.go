@@ -64,13 +64,17 @@ func (d *Deployer) Dispatch(project *models.Project, node *models.Node, image st
 }
 
 func (d *Deployer) dispatch(project *models.Project, node *models.Node, image string, meta DeployMeta) (*models.Job, *models.Deployment, error) {
+	if err := d.guardUnresolvedMove(project, node, meta); err != nil {
+		return nil, nil, err
+	}
 	spec := DeploySpec{
 		Project:           project,
 		Image:             image,
 		PreferredHostPort: d.preferredHostPort(project, node.ID),
 		Plugins:           resolvePlugins(d.db, project),
 	}
-	if err := d.prepareSnapshots(project, node, meta, spec.Plugins); err != nil {
+	move, err := d.prepareSnapshots(project, node, meta, spec.Plugins)
+	if err != nil {
 		return nil, nil, err
 	}
 
@@ -121,12 +125,43 @@ func (d *Deployer) dispatch(project *models.Project, node *models.Node, image st
 		if err := tx.Create(dep).Error; err != nil {
 			return fmt.Errorf("failed to create deployment record: %w", err)
 		}
+		if move != nil {
+			move.DeploymentID, move.DeployJobID = dep.ID, job.ID
+			if err := tx.Create(move).Error; err != nil {
+				return fmt.Errorf("failed to record move: %w", err)
+			}
+		}
 		return tx.Model(&models.Project{}).Where("id = ?", project.ID).Update("deployment_id", dep.ID).Error
 	}); err != nil {
 		return nil, nil, err
 	}
 	log.Printf("🚀 Deploy queued: %s (%s) on %s [%s, job %s]", project.Name, image, node.Hostname, meta.Trigger, job.ID)
 	return job, dep, nil
+}
+
+// guardUnresolvedMove stops a deploy from starting a second copy of a project whose last move has not settled
+// (see moves.go). Automatic deploys (CI, failover, restarts, further moves) wait for the move to settle. A person
+// pressing Redeploy takes over: the move is dropped and the destination fenced. A failover is also allowed once
+// the source node is offline, because then the move cannot be finished or undone, and a failover is exactly what
+// an offline node gets.
+func (d *Deployer) guardUnresolvedMove(project *models.Project, node *models.Node, meta DeployMeta) error {
+	mv := unresolvedMove(d.db, project.ID)
+	if mv == nil {
+		return nil
+	}
+	coord := &moveCoordinator{db: d.db}
+	switch meta.Trigger {
+	case TriggerManual:
+		coord.supersede(mv, project)
+		return nil
+	case TriggerFailover:
+		var source models.Node
+		if d.db.First(&source, "id = ?", mv.SourceNodeID).Error != nil || !source.Online {
+			coord.supersede(mv, project)
+			return nil
+		}
+	}
+	return fmt.Errorf("a move of %s is still being settled (%s); it can be redeployed by hand once it is, or right now from the dashboard", project.Name, mv.Phase)
 }
 
 // preferredHostPort keeps a project on the node port it already has on that
@@ -154,32 +189,29 @@ func (d *Deployer) preferredHostPort(project *models.Project, nodeID string) int
 // prepareSnapshots gives plugins that keep their data on the Hub what a deploy needs to restore it. On a planned
 // move (the old node is still up) it also asks the old node for a last snapshot and makes the new node wait for
 // it, so a move loses nothing; after a crash the newest stored snapshot is used.
-func (d *Deployer) prepareSnapshots(project *models.Project, node *models.Node, meta DeployMeta, plugins []ResolvedPlugin) error {
-	// A move's final snapshot stops the source. Until the destination can
-	// prove that it has stopped before a rollback, restarting that source can
-	// create two writers, while leaving it stopped causes an outage. Reject the
-	// move before queuing any jobs instead of choosing either unsafe outcome.
-	if meta.Trigger == TriggerMigration && project.NodeID != "" && project.NodeID != node.ID && snapshotsEnabled() {
-		for _, pl := range plugins {
-			if pl.Snapshot != nil {
-				return fmt.Errorf("cannot move %s while plugin %s has snapshots enabled: safe recovery from a failed move is not yet available", project.Name, pl.PluginID)
-			}
-		}
-	}
+func (d *Deployer) prepareSnapshots(project *models.Project, node *models.Node, meta DeployMeta, plugins []ResolvedPlugin) (*models.Move, error) {
 	var source models.Node
 	moving := meta.Trigger == TriggerMigration && project.NodeID != "" && project.NodeID != node.ID &&
 		d.db.First(&source, "id = ?", project.NodeID).Error == nil && source.Online
+	var snapshotJobs []string
 	for i := range plugins {
 		after := ""
 		if moving && plugins[i].Snapshot != nil && snapshotsEnabled() {
 			fillSnapshot(project, &plugins[i], "")
-			if job, err := newSnapshotJob(d.db, project, source.ID, plugins[i], models.SnapshotMove); err == nil {
-				after = job.ID
-			} else {
-				return fmt.Errorf("could not queue final snapshot of %s/%s: %w", project.Name, plugins[i].PluginID, err)
+			job, err := newSnapshotJob(d.db, project, source.ID, plugins[i], models.SnapshotMove)
+			if err != nil {
+				return nil, fmt.Errorf("could not queue final snapshot of %s/%s: %w", project.Name, plugins[i].PluginID, err)
 			}
+			after = job.ID
+			snapshotJobs = append(snapshotJobs, job.ID)
 		}
 		fillSnapshot(project, &plugins[i], after)
 	}
-	return nil
+	if len(snapshotJobs) == 0 {
+		return nil, nil
+	}
+	// The destination may only start from these snapshots, and the source stays frozen until the Hub knows how
+	// the move ended (moves.go). The record is completed once the deploy job exists.
+	return &models.Move{ID: uuid.New().String(), ProjectID: project.ID, SourceNodeID: source.ID, TargetNodeID: node.ID,
+		SnapshotJobs: strings.Join(snapshotJobs, ","), Phase: models.MovePhaseActive, CreatedAt: time.Now(), UpdatedAt: time.Now()}, nil
 }

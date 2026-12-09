@@ -87,6 +87,7 @@ func Init(dsn string) (*gorm.DB, error) {
 		&models.Project{},
 		&models.ProjectPlugin{},
 		&models.PluginSnapshot{},
+		&models.Move{},
 		&models.NotificationChannel{},
 		&models.AllowedRepo{},
 		&models.GitHubToken{},

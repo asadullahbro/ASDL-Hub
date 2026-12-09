@@ -23,6 +23,9 @@ type JobService struct {
 
 	// logs carries a running job's output to the browsers watching it
 	logs *JobLogHub
+
+	// moves settles planned moves of projects with snapshots (moves.go)
+	moves *moveCoordinator
 }
 
 // SetRoutesChangedHook registers fn to run (in the background) whenever a
@@ -32,10 +35,12 @@ func (s *JobService) SetRoutesChangedHook(fn func()) {
 }
 
 func NewJobService(db *gorm.DB) *JobService {
-	return &JobService{
+	s := &JobService{
 		db:   db,
 		logs: NewJobLogHub(),
 	}
+	s.moves = &moveCoordinator{db: db, routesChanged: func() { s.routesChanged() }}
+	return s
 }
 
 func (s *JobService) Create(c *gin.Context) {
@@ -249,6 +254,7 @@ func (s *JobService) Complete(c *gin.Context) {
 	if job.Type == models.JobTypeDeploy {
 		s.completeDeploy(&job, now)
 	}
+	s.moves.jobReported(&job)
 
 	c.JSON(http.StatusOK, gin.H{"status": "ok"})
 }
@@ -300,6 +306,16 @@ func (s *JobService) completeDeploy(job *models.Job, now time.Time) {
 			s.removeStrayCopy(&project, &dep, job.NodeID, now)
 		}
 		return
+	}
+
+	// The destination of a planned move with snapshots: the move decides what its outcome means.
+	if mv := s.moves.byDeployment(dep.ID); mv != nil {
+		if !s.moves.deployFinished(mv, succeeded) {
+			return
+		}
+		if !succeeded {
+			defer s.moves.rollback(mv, "the deploy on the new node failed")
+		}
 	}
 
 	if !succeeded {
@@ -624,6 +640,7 @@ func (s *JobService) StartStuckJobSweeper() {
 		for {
 			s.failStuckJobs(time.Now())
 			s.cancelStaleInteractiveJobs(time.Now())
+			s.moves.reconcileAll(time.Now())
 			time.Sleep(time.Minute)
 		}
 	}()
@@ -663,6 +680,9 @@ func (s *JobService) cancelStaleInteractiveJobs(now time.Time) {
 	}
 }
 
+// reconcileMovesNow runs the move pass that the sweeper runs every minute.
+func (s *JobService) reconcileMovesNow() { s.moves.reconcileAll(time.Now()) }
+
 func (s *JobService) failStuckJobs(now time.Time) {
 	var jobs []models.Job
 	s.db.Where("status = ? AND started_at < ?", models.JobStatusRunning, now.Add(-stuckJobAfter)).Find(&jobs)
@@ -680,6 +700,7 @@ func (s *JobService) failStuckJobs(now time.Time) {
 		if j.Type == models.JobTypeDeploy {
 			s.completeDeploy(j, now)
 		}
+		s.moves.jobReported(j)
 	}
 }
 

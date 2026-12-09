@@ -142,6 +142,15 @@ func (s *HealthService) redeployingInPlace(project *models.Project, node *models
 // Consult the deployment rather than only Migration: its record is created
 // separately and may not yet exist when a health check runs.
 func (s *HealthService) plannedMoveInProgress(project *models.Project) bool {
+	// A move that was abandoned keeps the source stopped until the destination is proven empty. Restarting or
+	// failing over meanwhile could create a second copy, so the stopped source is not a crash. If the source
+	// node itself is offline the move can no longer be finished, and the usual failover applies.
+	if mv := unresolvedMove(s.db, project.ID); mv != nil {
+		var source models.Node
+		if s.db.First(&source, "id = ?", mv.SourceNodeID).Error == nil && source.Online {
+			return true
+		}
+	}
 	if project.DeploymentID == "" {
 		return false
 	}

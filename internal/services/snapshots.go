@@ -28,7 +28,9 @@ import (
 //     to disk, pack the data folder and upload it here (UploadSnapshot).
 //   - Every deploy of a plugin that has snapshots on first compares the newest snapshot here with the one this
 //     node last took or restored; if the Hub's is newer the node downloads it before starting the plugin.
-//   - A planned move takes a last snapshot on the old node and makes the new node wait for it.
+//   - A planned move freezes the old node, takes a last snapshot of every plugin and makes the new node wait for
+//     all of them. If the move fails, the old node is only started again once the new node is proven empty
+//     (see moves.go).
 
 const (
 	defaultSnapshotMaxBytes = 32 << 20
@@ -97,13 +99,12 @@ func BuildSnapshotCommand(pl ResolvedPlugin, trigger, jobID string) (string, []s
 	b.WriteString("set -eu\n")
 	fmt.Fprintf(&b, "DATA=%s\nSTATE=%s\n", shellQuote(spec.DataDir), shellQuote(spec.StateDir))
 	if trigger == models.SnapshotMove {
+		// The source is frozen and left stopped, even if this script fails: whether it may start again depends
+		// on whether the destination holds a copy, which only the Hub can know. The Hub's resume job
+		// (moves.go) starts it once the destination is proven empty.
 		fmt.Fprintf(&b, "APP=%s\n", shellQuote(strings.TrimSuffix(pl.ContainerName, "-"+pl.PluginID)))
 		fmt.Fprintf(&b, "PLUGIN=%s\n", shellQuote(pl.ContainerName))
-		b.WriteString("WAS_RUNNING=$(docker inspect -f '{{.State.Running}}' \"$APP\" 2>/dev/null || true)\n")
-		b.WriteString("if [ \"$WAS_RUNNING\" = true ]; then docker stop \"$APP\" >/dev/null; fi\n")
-		b.WriteString("PLUGIN_WAS_RUNNING=false\n")
-		b.WriteString("restore_source() { [ \"$PLUGIN_WAS_RUNNING\" != true ] || docker start \"$PLUGIN\" >/dev/null; [ \"$WAS_RUNNING\" != true ] || docker start \"$APP\" >/dev/null; }\n")
-		b.WriteString("trap restore_source EXIT\n")
+		b.WriteString("docker stop \"$APP\" >/dev/null 2>&1 || true\n")
 	}
 	b.WriteString("[ -d \"$DATA\" ] || { echo 'no data folder yet, nothing to snapshot'; exit 1; }\n")
 
@@ -119,16 +120,11 @@ func BuildSnapshotCommand(pl ResolvedPlugin, trigger, jobID string) (string, []s
 	if trigger == models.SnapshotMove {
 		// Stop the plugin after its flush hook so it cannot accept writes while
 		// the archive is made or after the destination begins restoring it.
-		b.WriteString("PLUGIN_WAS_RUNNING=$(docker inspect -f '{{.State.Running}}' \"$PLUGIN\" 2>/dev/null || true)\n")
-		b.WriteString("if [ \"$PLUGIN_WAS_RUNNING\" = true ]; then docker stop \"$PLUGIN\" >/dev/null; fi\n")
+		b.WriteString("docker stop \"$PLUGIN\" >/dev/null 2>&1 || true\n")
 	}
 	env = append(env, "ASDL_SNAPSHOT_TOKEN="+spec.Token)
 	b.WriteString("TMP=$(mktemp)\n")
-	if trigger == models.SnapshotMove {
-		b.WriteString("trap 'rm -f \"$TMP\"; restore_source' EXIT\n")
-	} else {
-		b.WriteString("trap 'rm -f \"$TMP\"' EXIT\n")
-	}
+	b.WriteString("trap 'rm -f \"$TMP\"' EXIT\n")
 	// Packed inside a throwaway container from the plugin's own image: the data is owned by the plugin's user
 	// (Redis writes dump.rdb as itself, mode 0600), which the node's agent may not be allowed to read.
 	fmt.Fprintf(&b, "docker run --rm -v \"$DATA\":/data --entrypoint tar %s -czf - -C /data . > \"$TMP\"\n", shellQuote(pl.Image))
@@ -300,6 +296,11 @@ func (s *SnapshotService) Upload(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "empty snapshot"})
 		return
 	}
+	if !finalSnapshotStillWanted(s.db, c.GetHeader("X-Job-Id")) {
+		// A move snapshot that finishes after its move was abandoned: the source may have run again since.
+		c.JSON(http.StatusConflict, gin.H{"error": "the move this snapshot was taken for is over"})
+		return
+	}
 	trigger := c.GetHeader("X-Snapshot-Trigger")
 	switch trigger {
 	case models.SnapshotScheduled, models.SnapshotMove, models.SnapshotManual:
@@ -348,6 +349,10 @@ func (s *SnapshotService) Meta(c *gin.Context) {
 	pluginID := c.Param("plugin")
 	var snap *models.PluginSnapshot
 	if after := c.Query("after_job"); after != "" {
+		if !finalSnapshotStillWanted(s.db, after) {
+			c.JSON(http.StatusConflict, gin.H{"error": "the move this snapshot was taken for is over"})
+			return
+		}
 		wait, _ := strconv.Atoi(c.Query("wait"))
 		if wait > snapshotMoveWaitSeconds {
 			wait = snapshotMoveWaitSeconds
@@ -381,6 +386,13 @@ func (s *SnapshotService) Meta(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"generation": snap.Generation, "sha256": snap.SHA256, "size_bytes": snap.SizeBytes, "created_at": snap.CreatedAt})
 }
 
+// finalSnapshotStillWanted is false for the final snapshot of a move that was rolled back or replaced: such a
+// snapshot must neither be stored nor restored, because the source may have started again after it was taken.
+func finalSnapshotStillWanted(db *gorm.DB, jobID string) bool {
+	mv := moveForSnapshotJob(db, jobID)
+	return mv == nil || mv.Phase == models.MovePhaseActive || mv.Phase == models.MovePhaseCommitted
+}
+
 // jobSettled waits for the command itself to finish, not merely its upload: a
 // command that fails after uploading can restart the source application.
 func (s *SnapshotService) jobSettled(projectID, pluginID, jobID string) bool {
@@ -400,6 +412,10 @@ func (s *SnapshotService) Latest(c *gin.Context) {
 	var snap models.PluginSnapshot
 	query := s.db.Where("project_id = ? AND plugin_id = ?", project.ID, c.Param("plugin"))
 	if after := c.Query("after_job"); after != "" {
+		if !finalSnapshotStillWanted(s.db, after) {
+			c.JSON(http.StatusConflict, gin.H{"error": "the move this snapshot was taken for is over"})
+			return
+		}
 		query = query.Where("job_id = ?", after)
 	}
 	if err := query.Order("generation DESC").First(&snap).Error; err != nil {
@@ -435,7 +451,7 @@ func (s *SnapshotService) tick(now time.Time) {
 	for i := range projects {
 		project := &projects[i]
 		plugins := s.attachedWithSnapshots(project)
-		if len(plugins) == 0 {
+		if len(plugins) == 0 || unresolvedMove(s.db, project.ID) != nil {
 			continue
 		}
 		var node models.Node

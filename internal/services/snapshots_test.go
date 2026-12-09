@@ -37,7 +37,7 @@ func newSnapEnv(t *testing.T) *snapEnv {
 	gin.SetMode(gin.TestMode)
 	PluginDir = t.TempDir()
 	db := testutil.NewDB(t, &models.Node{}, &models.Job{}, &models.Migration{}, &models.Project{}, &models.ProjectPlugin{},
-		&models.Deployment{}, &models.OIDCDeployment{}, &models.Setting{}, &models.GitHubToken{}, &models.PluginSnapshot{})
+		&models.Deployment{}, &models.OIDCDeployment{}, &models.Setting{}, &models.GitHubToken{}, &models.PluginSnapshot{}, &models.Move{})
 	db.Create(&models.Node{ID: "good", Hostname: "good", VPNIP: "10.0.0.3", Online: true, HealthScore: 90})
 	db.Create(&models.Node{ID: "other", Hostname: "other", VPNIP: "10.0.0.4", Online: true, HealthScore: 60})
 	db.Create(&models.Project{ID: "p1", Name: "chat", NodeID: "good", Image: "ghcr.io/o/chat:v1", Status: "running", AutoPort: true, Ports: []string{"20000:3000"}})
@@ -53,6 +53,7 @@ func newSnapEnv(t *testing.T) *snapEnv {
 	r.POST("/api/v1/snapshots/:project/:plugin", e.svc.Upload)
 	r.GET("/api/v1/snapshots/:project/:plugin/meta", e.svc.Meta)
 	r.GET("/api/v1/snapshots/:project/:plugin/latest", e.svc.Latest)
+	r.GET("/api/v1/moves/:move/resume-ok", NewMoveService(db).ResumeOK)
 	r.GET("/projects/:id/snapshots", e.svc.List)
 	r.POST("/projects/:id/snapshots", e.svc.TakeNow)
 	r.DELETE("/projects/:id/snapshots", e.svc.DeleteAll)
@@ -376,40 +377,48 @@ func TestSnapshots_AreOffInTheDeployScriptUnlessTurnedOn(t *testing.T) {
 
 // ---- moves, scheduling, dashboard routes ----
 
-func TestDispatch_PlannedSnapshotMoveIsRejectedWithoutStoppingSource(t *testing.T) {
+func TestDispatch_PlannedMoveTakesAFinalSnapshotAndTheNewNodeWaitsForIt(t *testing.T) {
 	e := newSnapEnv(t)
 	d := NewDeployer(e.db)
 	var target models.Node
 	e.db.First(&target, "id = ?", "other")
 
-	_, _, err := d.Dispatch(&e.project, &target, "img:v2", DeployMeta{Trigger: TriggerMigration})
-	if err == nil || !strings.Contains(err.Error(), "safe recovery") {
-		t.Fatalf("expected a safe recovery error, got %v", err)
+	job, _, err := d.Dispatch(&e.project, &target, "img:v2", DeployMeta{Trigger: TriggerMigration})
+	if err != nil {
+		t.Fatal(err)
 	}
-	var n int64
-	e.db.Model(&models.Job{}).Count(&n)
-	if n != 0 {
-		t.Fatalf("rejected move queued %d jobs", n)
+	var snapJob models.Job
+	if err := e.db.First(&snapJob, "node_id = ? AND type = ?", "good", models.JobTypeCommand).Error; err != nil {
+		t.Fatalf("expected a final snapshot job on the old node: %v", err)
+	}
+	if !strings.Contains(snapJob.Command, "X-Snapshot-Trigger: move") || !strings.Contains(snapJob.Command, "X-Job-Id: "+snapJob.ID) {
+		t.Errorf("the final snapshot must be marked as a move and carry its job id:\n%s", snapJob.Command)
+	}
+	if !strings.Contains(job.Command, "after_job="+snapJob.ID) {
+		t.Errorf("the new node's deploy must wait for that snapshot:\n%s", job.Command)
+	}
+	var mv models.Move
+	if err := e.db.First(&mv, "project_id = ?", "p1").Error; err != nil || mv.Phase != models.MovePhaseActive || mv.SnapshotJobs != snapJob.ID || mv.DeployJobID != job.ID {
+		t.Fatalf("the move must be recorded with its jobs: %+v (%v)", mv, err)
 	}
 
 	// A failover (the old node is gone) has nothing to wait for; it just uses the newest stored snapshot.
 	e.db.Where("1 = 1").Delete(&models.Job{})
-	job, _, err := d.Dispatch(&e.project, &target, "img:v2", DeployMeta{Trigger: TriggerFailover})
-	if err != nil {
-		t.Fatal(err)
-	}
+	e.db.Where("1 = 1").Delete(&models.Move{})
+	job, _, _ = d.Dispatch(&e.project, &target, "img:v2", DeployMeta{Trigger: TriggerFailover})
+	var n int64
 	e.db.Model(&models.Job{}).Where("type = ?", models.JobTypeCommand).Count(&n)
 	if n != 0 || strings.Contains(job.Command, "after_job=") {
 		t.Errorf("failover must not queue or wait for a final snapshot (%d command jobs)", n)
 	}
 
-	// An offline report does not prove that the old copy is fenced.
+	// An old node that is offline can't take one either; moving from it is a failover in all but name.
 	e.db.Model(&models.Node{}).Where("id = ?", "good").Update("online", false)
 	e.db.Where("1 = 1").Delete(&models.Job{})
-	_, _, err = d.Dispatch(&e.project, &target, "img:v2", DeployMeta{Trigger: TriggerMigration})
+	job, _, _ = d.Dispatch(&e.project, &target, "img:v2", DeployMeta{Trigger: TriggerMigration})
 	e.db.Model(&models.Job{}).Where("type = ?", models.JobTypeCommand).Count(&n)
-	if err == nil || n != 0 {
-		t.Error("an offline source must not bypass the move guard")
+	if n != 0 || strings.Contains(job.Command, "after_job=") {
+		t.Error("a move from an offline node must not wait for a snapshot that can't happen")
 	}
 }
 

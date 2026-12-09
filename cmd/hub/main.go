@@ -380,6 +380,7 @@ For the command line, run: asdl-hub help
 			mesh.POST("/snapshots/:project/:plugin", snapshotService.Upload)
 			mesh.GET("/snapshots/:project/:plugin/meta", snapshotService.Meta)
 			mesh.GET("/snapshots/:project/:plugin/latest", snapshotService.Latest)
+			mesh.GET("/moves/:move/resume-ok", services.NewMoveService(database).ResumeOK)
 		}
 
 		public.GET("/status/apps", statusService.Public)
