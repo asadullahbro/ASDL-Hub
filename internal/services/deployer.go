@@ -155,6 +155,17 @@ func (d *Deployer) preferredHostPort(project *models.Project, nodeID string) int
 // move (the old node is still up) it also asks the old node for a last snapshot and makes the new node wait for
 // it, so a move loses nothing; after a crash the newest stored snapshot is used.
 func (d *Deployer) prepareSnapshots(project *models.Project, node *models.Node, meta DeployMeta, plugins []ResolvedPlugin) error {
+	// A move's final snapshot stops the source. Until the destination can
+	// prove that it has stopped before a rollback, restarting that source can
+	// create two writers, while leaving it stopped causes an outage. Reject the
+	// move before queuing any jobs instead of choosing either unsafe outcome.
+	if meta.Trigger == TriggerMigration && project.NodeID != "" && project.NodeID != node.ID && snapshotsEnabled() {
+		for _, pl := range plugins {
+			if pl.Snapshot != nil {
+				return fmt.Errorf("cannot move %s while plugin %s has snapshots enabled: safe recovery from a failed move is not yet available", project.Name, pl.PluginID)
+			}
+		}
+	}
 	var source models.Node
 	moving := meta.Trigger == TriggerMigration && project.NodeID != "" && project.NodeID != node.ID &&
 		d.db.First(&source, "id = ?", project.NodeID).Error == nil && source.Online

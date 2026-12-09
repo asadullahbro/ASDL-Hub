@@ -376,43 +376,40 @@ func TestSnapshots_AreOffInTheDeployScriptUnlessTurnedOn(t *testing.T) {
 
 // ---- moves, scheduling, dashboard routes ----
 
-func TestDispatch_PlannedMoveTakesAFinalSnapshotAndTheNewNodeWaitsForIt(t *testing.T) {
+func TestDispatch_PlannedSnapshotMoveIsRejectedWithoutStoppingSource(t *testing.T) {
 	e := newSnapEnv(t)
 	d := NewDeployer(e.db)
 	var target models.Node
 	e.db.First(&target, "id = ?", "other")
 
-	job, _, err := d.Dispatch(&e.project, &target, "img:v2", DeployMeta{Trigger: TriggerMigration})
-	if err != nil {
-		t.Fatal(err)
+	_, _, err := d.Dispatch(&e.project, &target, "img:v2", DeployMeta{Trigger: TriggerMigration})
+	if err == nil || !strings.Contains(err.Error(), "safe recovery") {
+		t.Fatalf("expected a safe recovery error, got %v", err)
 	}
-	var snapJob models.Job
-	if err := e.db.First(&snapJob, "node_id = ? AND type = ?", "good", models.JobTypeCommand).Error; err != nil {
-		t.Fatalf("expected a final snapshot job on the old node: %v", err)
-	}
-	if !strings.Contains(snapJob.Command, "X-Snapshot-Trigger: move") || !strings.Contains(snapJob.Command, "X-Job-Id: "+snapJob.ID) {
-		t.Errorf("the final snapshot must be marked as a move and carry its job id:\n%s", snapJob.Command)
-	}
-	if !strings.Contains(job.Command, "after_job="+snapJob.ID) {
-		t.Errorf("the new node's deploy must wait for that snapshot:\n%s", job.Command)
+	var n int64
+	e.db.Model(&models.Job{}).Count(&n)
+	if n != 0 {
+		t.Fatalf("rejected move queued %d jobs", n)
 	}
 
 	// A failover (the old node is gone) has nothing to wait for; it just uses the newest stored snapshot.
 	e.db.Where("1 = 1").Delete(&models.Job{})
-	job, _, _ = d.Dispatch(&e.project, &target, "img:v2", DeployMeta{Trigger: TriggerFailover})
-	var n int64
+	job, _, err := d.Dispatch(&e.project, &target, "img:v2", DeployMeta{Trigger: TriggerFailover})
+	if err != nil {
+		t.Fatal(err)
+	}
 	e.db.Model(&models.Job{}).Where("type = ?", models.JobTypeCommand).Count(&n)
 	if n != 0 || strings.Contains(job.Command, "after_job=") {
 		t.Errorf("failover must not queue or wait for a final snapshot (%d command jobs)", n)
 	}
 
-	// An old node that is offline can't take one either.
+	// An offline report does not prove that the old copy is fenced.
 	e.db.Model(&models.Node{}).Where("id = ?", "good").Update("online", false)
 	e.db.Where("1 = 1").Delete(&models.Job{})
-	job, _, _ = d.Dispatch(&e.project, &target, "img:v2", DeployMeta{Trigger: TriggerMigration})
+	_, _, err = d.Dispatch(&e.project, &target, "img:v2", DeployMeta{Trigger: TriggerMigration})
 	e.db.Model(&models.Job{}).Where("type = ?", models.JobTypeCommand).Count(&n)
-	if n != 0 || strings.Contains(job.Command, "after_job=") {
-		t.Error("a move from an offline node must not wait for a snapshot that can't happen")
+	if err == nil || n != 0 {
+		t.Error("an offline source must not bypass the move guard")
 	}
 }
 
