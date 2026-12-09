@@ -308,9 +308,9 @@ func (s *JobService) completeDeploy(job *models.Job, now time.Time) {
 		switch project.NodeID {
 		case "":
 		case job.NodeID:
-			msg += " The copy already running there was left as it was."
+			msg += " Check the previous container and deployment logs."
 		default:
-			msg += fmt.Sprintf(" The copy on %s keeps running.", s.nodeName(project.NodeID))
+			msg += fmt.Sprintf(" Check the copy on %s; it may have been stopped for a final snapshot.", s.nodeName(project.NodeID))
 		}
 		notify(Event{
 			Type: EventDeployFailed, Level: LevelError,

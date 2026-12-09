@@ -88,6 +88,20 @@ func (e *snapEnv) do(method, path, token string, body []byte, headers ...string)
 
 const snapPath = "/api/v1/snapshots/p1/redis"
 
+func TestSnapshotJobSettledRequiresCommandCompletion(t *testing.T) {
+	db := testutil.NewDB(t, &models.Job{}, &models.PluginSnapshot{})
+	svc := &SnapshotService{db: db}
+	db.Create(&models.Job{ID: "move", Status: models.JobStatusRunning})
+	db.Create(&models.PluginSnapshot{ProjectID: "p", PluginID: "redis", JobID: "move", Generation: 1})
+	if svc.jobSettled("p", "redis", "move") {
+		t.Fatal("upload alone must not settle a running job")
+	}
+	db.Model(&models.Job{}).Where("id = ?", "move").Update("status", models.JobStatusCompleted)
+	if !svc.jobSettled("p", "redis", "move") {
+		t.Fatal("completed job should settle")
+	}
+}
+
 func (e *snapEnv) plugin() ResolvedPlugin {
 	e.t.Helper()
 	for _, pl := range resolvePlugins(e.db, &e.project) {
@@ -183,6 +197,7 @@ func TestSnapshotMeta_WaitsForTheFinalSnapshotOfAMove(t *testing.T) {
 	go func() {
 		time.Sleep(1500 * time.Millisecond)
 		e.do("POST", snapPath, e.token(), []byte("final"), "X-Snapshot-Trigger", "move", "X-Job-Id", "j-final")
+		e.db.Model(&models.Job{}).Where("id = ?", "j-final").Update("status", models.JobStatusCompleted)
 	}()
 	start := time.Now()
 	code, body, _ := e.do("GET", snapPath+"/meta?after_job=j-final&wait=30", e.token(), nil)
@@ -288,8 +303,8 @@ func TestSnapshotRestore_RefusesACorruptDownloadAndKeepsLocalData(t *testing.T) 
 	writeFile(t, filepath.Join(pl.Snapshot.DataDir, "dump.rdb"), "local data")
 	sh, env := BuildDeployCommand(DeploySpec{Project: &e.project, Image: "img", Plugins: []ResolvedPlugin{pl}})
 	_, out, err := runWithFakeDockerFS(t, sh, env, nil, false)
-	if err != nil {
-		t.Fatalf("a bad snapshot must never fail the deploy: %v\n%s", err, out)
+	if err == nil {
+		t.Fatalf("a bad snapshot must fail the deploy: %s", out)
 	}
 	if got := readFile(filepath.Join(pl.Snapshot.DataDir, "dump.rdb")); got != "local data" {
 		t.Errorf("local data was replaced by a snapshot that failed its checksum: %q", got)

@@ -96,7 +96,14 @@ func BuildSnapshotCommand(pl ResolvedPlugin, trigger, jobID string) (string, []s
 	var env []string
 	b.WriteString("set -eu\n")
 	fmt.Fprintf(&b, "DATA=%s\nSTATE=%s\n", shellQuote(spec.DataDir), shellQuote(spec.StateDir))
-	b.WriteString("[ -d \"$DATA\" ] || { echo 'no data folder yet, nothing to snapshot'; exit 0; }\n")
+	if trigger == models.SnapshotMove {
+		fmt.Fprintf(&b, "APP=%s\n", shellQuote(strings.TrimSuffix(pl.ContainerName, "-"+pl.PluginID)))
+		b.WriteString("WAS_RUNNING=$(docker inspect -f '{{.State.Running}}' \"$APP\" 2>/dev/null || true)\n")
+		b.WriteString("if [ \"$WAS_RUNNING\" = true ]; then docker stop \"$APP\" >/dev/null; fi\n")
+		b.WriteString("trap '[ \"$WAS_RUNNING\" != true ] || docker start \"$APP\" >/dev/null' EXIT\n")
+	}
+	b.WriteString("[ -d \"$DATA\" ] || { echo 'no data folder yet, nothing to snapshot'; exit 1; }\n")
+
 	if len(spec.Before) > 0 {
 		args := make([]string, len(spec.Before))
 		for i, a := range spec.Before {
@@ -107,7 +114,12 @@ func BuildSnapshotCommand(pl ResolvedPlugin, trigger, jobID string) (string, []s
 		fmt.Fprintf(&b, "docker exec %s %s\n", shellQuote(pl.ContainerName), strings.Join(args, " "))
 	}
 	env = append(env, "ASDL_SNAPSHOT_TOKEN="+spec.Token)
-	b.WriteString("TMP=$(mktemp)\ntrap 'rm -f \"$TMP\"' EXIT\n")
+	b.WriteString("TMP=$(mktemp)\n")
+	if trigger == models.SnapshotMove {
+		b.WriteString("trap 'rm -f \"$TMP\"; [ \"$WAS_RUNNING\" != true ] || docker start \"$APP\" >/dev/null' EXIT\n")
+	} else {
+		b.WriteString("trap 'rm -f \"$TMP\"' EXIT\n")
+	}
 	// Packed inside a throwaway container from the plugin's own image: the data is owned by the plugin's user
 	// (Redis writes dump.rdb as itself, mode 0600), which the node's agent may not be allowed to read.
 	fmt.Fprintf(&b, "docker run --rm -v \"$DATA\":/data --entrypoint tar %s -czf - -C /data . > \"$TMP\"\n", shellQuote(pl.Image))
@@ -116,6 +128,7 @@ func BuildSnapshotCommand(pl ResolvedPlugin, trigger, jobID string) (string, []s
 	b.WriteString("GEN=$(printf '%s' \"$RESP\" | sed -n 's/.*\"generation\":\\([0-9][0-9]*\\).*/\\1/p')\n")
 	b.WriteString("[ -n \"$GEN\" ] || { echo \"snapshot upload failed: $RESP\"; exit 1; }\n")
 	b.WriteString("mkdir -p \"$STATE\" && echo \"$GEN\" > \"$STATE/generation\"\n")
+	b.WriteString("rm -f \"$TMP\"\ntrap - EXIT\n")
 	b.WriteString("echo \"snapshot saved: generation $GEN\"\n")
 	return b.String(), env
 }
@@ -135,11 +148,19 @@ func writeSnapshotCheck(b *strings.Builder, i int, pl ResolvedPlugin, env *[]str
 	fmt.Fprintf(b, "if META%d=$(curl -fsS --max-time %d -H \"Authorization: Bearer $%s\" %s 2>/dev/null); then\n", i, snapshotMoveWaitSeconds+15, tok, shellQuote(spec.URL+"/meta"+wait))
 	fmt.Fprintf(b, "  HGEN=$(printf '%%s' \"$META%d\" | sed -n 's/.*\"generation\":\\([0-9][0-9]*\\).*/\\1/p')\n", i)
 	fmt.Fprintf(b, "  LGEN=$(cat %s 2>/dev/null || echo 0)\n", shellQuote(spec.StateDir+"/generation"))
-	fmt.Fprintf(b, "  if [ -n \"$HGEN\" ] && [ \"$HGEN\" -gt \"$LGEN\" ] 2>/dev/null; then NEED%d=yes; fi\n", i)
-	fmt.Fprintf(b, "else echo 'snapshots: the Hub could not be reached for %s, using the data on this node'; fi\n", pl.PluginID)
+	if spec.AfterJob != "" {
+		fmt.Fprintf(b, "  if [ -n \"$HGEN\" ] && [ \"$HGEN\" -gt 0 ] 2>/dev/null; then NEED%d=yes; else echo 'snapshots: invalid final snapshot'; exit 1; fi\n", i)
+	} else {
+		fmt.Fprintf(b, "  if [ -n \"$HGEN\" ] && [ \"$HGEN\" -gt \"$LGEN\" ] 2>/dev/null; then NEED%d=yes; fi\n", i)
+	}
+	if spec.AfterJob != "" {
+		fmt.Fprintf(b, "else echo 'snapshots: final snapshot unavailable for %s'; exit 1; fi\n", pl.PluginID)
+	} else {
+		fmt.Fprintf(b, "else echo 'snapshots: the Hub could not be reached for %s, using the data on this node'; fi\n", pl.PluginID)
+	}
 }
 
-// writeSnapshotRestore emits the restore itself (inside a plugin's fresh start). A failed restore never fails the deploy.
+// writeSnapshotRestore emits the restore itself (inside a plugin's fresh start).
 func writeSnapshotRestore(b *strings.Builder, i int, pl ResolvedPlugin) {
 	spec := pl.Snapshot
 	tok := fmt.Sprintf("ASDL_PLUGIN_%d_SNAPTOKEN", i)
@@ -148,7 +169,11 @@ func writeSnapshotRestore(b *strings.Builder, i int, pl ResolvedPlugin) {
 	fmt.Fprintf(b, "    HGEN=$(printf '%%s' \"$META%d\" | sed -n 's/.*\"generation\":\\([0-9][0-9]*\\).*/\\1/p')\n", i)
 	fmt.Fprintf(b, "    WANT=$(printf '%%s' \"$META%d\" | sed -n 's/.*\"sha256\":\"\\([0-9a-f]*\\)\".*/\\1/p')\n", i)
 	b.WriteString("    TMP=$(mktemp)\n")
-	fmt.Fprintf(b, "    if curl -fsS --max-time 300 -H \"Authorization: Bearer $%s\" -o \"$TMP\" %s; then\n", tok, shellQuote(spec.URL+"/latest"))
+	latest := spec.URL + "/latest"
+	if spec.AfterJob != "" {
+		latest += "?after_job=" + spec.AfterJob
+	}
+	fmt.Fprintf(b, "    if curl -fsS --max-time 300 -H \"Authorization: Bearer $%s\" -o \"$TMP\" %s; then\n", tok, shellQuote(latest))
 	b.WriteString("      GOT=$( (sha256sum \"$TMP\" 2>/dev/null || shasum -a 256 \"$TMP\") | cut -d' ' -f1)\n")
 	b.WriteString("      if [ -n \"$WANT\" ] && [ \"$GOT\" = \"$WANT\" ]; then\n")
 	// Unpacked the same way, as root inside a throwaway container, so the files come back owned as they were.
@@ -156,10 +181,10 @@ func writeSnapshotRestore(b *strings.Builder, i int, pl ResolvedPlugin) {
 		shellQuote(spec.DataDir), shellQuote(spec.DataDir), shellQuote(pl.Image),
 		shellQuote("rm -rf /data/* /data/.[!.]* /data/..?* 2>/dev/null; tar -xzf - -C /data"),
 		shellQuote(spec.StateDir), shellQuote(spec.StateDir+"/generation"), pl.PluginID)
-	b.WriteString("      else echo 'snapshots: the download did not match its checksum, not restoring'; fi\n")
-	b.WriteString("    else echo 'snapshots: could not download the snapshot, using the data on this node'; fi\n")
+	b.WriteString("      else echo 'snapshots: the download did not match its checksum'; exit 1; fi\n")
+	b.WriteString("    else echo 'snapshots: could not download the snapshot'; exit 1; fi\n")
 	b.WriteString("    rm -f \"$TMP\"\n")
-	b.WriteString("    ) || true\n")
+	b.WriteString("    )\n")
 	b.WriteString("  fi\n")
 }
 
@@ -305,13 +330,14 @@ func (s *SnapshotService) store(projectID, pluginID, nodeID, trigger, jobID stri
 }
 
 // Meta handles GET /snapshots/:project/:plugin/meta[?after_job=ID&wait=SECONDS]. With after_job it waits (up to
-// wait seconds) until that job's snapshot has arrived or the job is over, so a move restores the final snapshot.
+// wait seconds) until that job has finished, so a move restores the final snapshot only after a successful command.
 func (s *SnapshotService) Meta(c *gin.Context) {
 	project, _, ok := s.authorize(c)
 	if !ok {
 		return
 	}
 	pluginID := c.Param("plugin")
+	var snap *models.PluginSnapshot
 	if after := c.Query("after_job"); after != "" {
 		wait, _ := strconv.Atoi(c.Query("wait"))
 		if wait > snapshotMoveWaitSeconds {
@@ -325,8 +351,20 @@ func (s *SnapshotService) Meta(c *gin.Context) {
 			case <-time.After(time.Second):
 			}
 		}
+		var job models.Job
+		if err := s.db.First(&job, "id = ?", after).Error; err != nil || job.Status != models.JobStatusCompleted {
+			c.JSON(http.StatusConflict, gin.H{"error": "final snapshot job did not complete"})
+			return
+		}
+		var final models.PluginSnapshot
+		if err := s.db.Where("project_id = ? AND plugin_id = ? AND job_id = ?", project.ID, pluginID, after).First(&final).Error; err != nil {
+			c.JSON(http.StatusConflict, gin.H{"error": "final snapshot unavailable"})
+			return
+		}
+		snap = &final
+	} else {
+		snap = s.newestMeta(project.ID, pluginID)
 	}
-	snap := s.newestMeta(project.ID, pluginID)
 	if snap == nil {
 		c.JSON(http.StatusOK, gin.H{"generation": 0})
 		return
@@ -334,13 +372,9 @@ func (s *SnapshotService) Meta(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"generation": snap.Generation, "sha256": snap.SHA256, "size_bytes": snap.SizeBytes, "created_at": snap.CreatedAt})
 }
 
-// jobSettled: the snapshot job's data is in, or the job can't produce any more (finished, failed, gone).
+// jobSettled waits for the command itself to finish, not merely its upload: a
+// command that fails after uploading can restart the source application.
 func (s *SnapshotService) jobSettled(projectID, pluginID, jobID string) bool {
-	var n int64
-	s.db.Model(&models.PluginSnapshot{}).Where("project_id = ? AND plugin_id = ? AND job_id = ?", projectID, pluginID, jobID).Count(&n)
-	if n > 0 {
-		return true
-	}
 	var job models.Job
 	if s.db.Select("status").First(&job, "id = ?", jobID).Error != nil {
 		return true
@@ -355,7 +389,11 @@ func (s *SnapshotService) Latest(c *gin.Context) {
 		return
 	}
 	var snap models.PluginSnapshot
-	if err := s.db.Where("project_id = ? AND plugin_id = ?", project.ID, c.Param("plugin")).Order("generation DESC").First(&snap).Error; err != nil {
+	query := s.db.Where("project_id = ? AND plugin_id = ?", project.ID, c.Param("plugin"))
+	if after := c.Query("after_job"); after != "" {
+		query = query.Where("job_id = ?", after)
+	}
+	if err := query.Order("generation DESC").First(&snap).Error; err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "no snapshot yet"})
 		return
 	}

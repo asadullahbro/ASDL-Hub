@@ -22,3 +22,40 @@ func TestImageBelongsToRepo(t *testing.T) {
 		}
 	}
 }
+
+func TestAuthorizedEnvironment(t *testing.T) {
+	for _, tc := range []struct {
+		name, claim, request string
+		allowed              bool
+	}{
+		{"missing claim cannot be supplied by request", "", "production", false},
+		{"missing claim and request", "", "", false},
+		{"matching claim", "production", "production", true},
+		{"omitted request uses claim", "production", "", true},
+		{"request cannot override claim", "staging", "production", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, ok := authorizedEnvironment(tc.claim, tc.request)
+			if ok != tc.allowed || got != tc.claim {
+				t.Fatalf("authorizedEnvironment(%q, %q) = %q, %v", tc.claim, tc.request, got, ok)
+			}
+		})
+	}
+}
+
+func TestNormalizeImage(t *testing.T) {
+	for _, tc := range []struct{ input, want string }{
+		{"ghcr.io/owner/app:v1", "ghcr.io/owner/app:v1"},
+		{"ghcr.io/owner/app:v1:extra", "ghcr.io/owner/app:v1"},
+		{"registry.example:5000/owner/app:v1", "registry.example:5000/owner/app:v1"},
+		{"registry.example:5000/owner/app:v1:extra", "registry.example:5000/owner/app:v1"},
+		{"ghcr.io/owner/app@sha256:abc", "ghcr.io/owner/app@sha256:abc"},
+		{"ghcr.io/owner/app:v1@sha256:abc", "ghcr.io/owner/app:v1@sha256:abc"},
+	} {
+		t.Run(tc.input, func(t *testing.T) {
+			if got := normalizeImage(tc.input); got != tc.want {
+				t.Fatalf("normalizeImage(%q) = %q, want %q", tc.input, got, tc.want)
+			}
+		})
+	}
+}

@@ -65,12 +65,10 @@ func (h *DeployHandler) Deploy(c *gin.Context) {
 		return
 	}
 
-	environment := claims.Environment
-	if environment == "" {
-		environment = req.Environment
-	}
-	if environment == "" {
-		environment = "production"
+	environment, ok := authorizedEnvironment(claims.Environment, req.Environment)
+	if !ok {
+		c.JSON(http.StatusForbidden, gin.H{"error": "a matching GitHub Actions environment is required"})
+		return
 	}
 
 	// Authorize
@@ -155,6 +153,10 @@ func (h *DeployHandler) Deploy(c *gin.Context) {
 		NodeID:       node.ID,
 		Status:       "dispatched",
 	})
+}
+
+func authorizedEnvironment(claimed, requested string) (string, bool) {
+	return claimed, claimed != "" && (requested == "" || requested == claimed)
 }
 
 func (h *DeployHandler) findOrCreateProject(claims *githuboidc.OIDCClaims, image string) (*models.Project, error) {
@@ -410,14 +412,17 @@ func imageBelongsToRepo(image, repo string) bool {
 }
 
 func normalizeImage(image string) string {
-	// "ghcr.io/owner/repo:abc1234:latest" → "ghcr.io/owner/repo:abc1234"
-	// "ghcr.io/owner/repo:abc1234"        → "ghcr.io/owner/repo:abc1234"
-	// "ghcr.io/owner/repo:latest"         → "ghcr.io/owner/repo:latest"
-	parts := strings.SplitN(image, ":", 2)
-	if len(parts) < 2 {
+	if strings.Contains(image, "@") {
 		return image
 	}
-	base := parts[0]
-	firstTag := strings.Split(parts[1], ":")[0]
-	return base + ":" + firstTag
+	// Only strip an accidental second tag after the final path component;
+	// a colon in the registry host denotes a port.
+	slash := strings.LastIndex(image, "/")
+	if colon := strings.Index(image[slash+1:], ":"); colon >= 0 {
+		first := slash + 1 + colon
+		if second := strings.Index(image[first+1:], ":"); second >= 0 {
+			return image[:first+1+second]
+		}
+	}
+	return image
 }

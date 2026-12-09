@@ -49,13 +49,30 @@ func NewDeployer(db *gorm.DB) *Deployer {
 // Dispatch queues a deploy job for project on node and records it as the
 // project's current deployment.
 func (d *Deployer) Dispatch(project *models.Project, node *models.Node, image string, meta DeployMeta) (*models.Job, *models.Deployment, error) {
+	var job *models.Job
+	var dep *models.Deployment
+	err := d.db.Transaction(func(tx *gorm.DB) error {
+		var err error
+		job, dep, err = (&Deployer{db: tx}).dispatch(project, node, image, meta)
+		return err
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	project.DeploymentID = dep.ID
+	return job, dep, nil
+}
+
+func (d *Deployer) dispatch(project *models.Project, node *models.Node, image string, meta DeployMeta) (*models.Job, *models.Deployment, error) {
 	spec := DeploySpec{
 		Project:           project,
 		Image:             image,
 		PreferredHostPort: d.preferredHostPort(project, node.ID),
 		Plugins:           resolvePlugins(d.db, project),
 	}
-	d.prepareSnapshots(project, node, meta, spec.Plugins)
+	if err := d.prepareSnapshots(project, node, meta, spec.Plugins); err != nil {
+		return nil, nil, err
+	}
 
 	var env []string
 	if strings.HasPrefix(image, "ghcr.io/") {
@@ -80,10 +97,6 @@ func (d *Deployer) Dispatch(project *models.Project, node *models.Node, image st
 		Scope:       models.AppScope(project.ID),
 		CreatedAt:   now,
 	}
-	if err := d.db.Create(job).Error; err != nil {
-		return nil, nil, fmt.Errorf("failed to create deploy job: %w", err)
-	}
-
 	dep := &models.Deployment{
 		ID:            uuid.New().String(),
 		ProjectID:     project.ID,
@@ -101,15 +114,17 @@ func (d *Deployer) Dispatch(project *models.Project, node *models.Node, image st
 		Status:        models.DeploymentStatusPending,
 		CreatedAt:     now,
 	}
-	if err := d.db.Create(dep).Error; err != nil {
-		return nil, nil, fmt.Errorf("failed to create deployment record: %w", err)
+	if err := d.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(job).Error; err != nil {
+			return fmt.Errorf("failed to create deploy job: %w", err)
+		}
+		if err := tx.Create(dep).Error; err != nil {
+			return fmt.Errorf("failed to create deployment record: %w", err)
+		}
+		return tx.Model(&models.Project{}).Where("id = ?", project.ID).Update("deployment_id", dep.ID).Error
+	}); err != nil {
+		return nil, nil, err
 	}
-
-	// Status is left alone: a running project keeps serving (and keeps its
-	// nginx route) until JobService.Complete records the outcome.
-	d.db.Model(project).Update("deployment_id", dep.ID)
-	project.DeploymentID = dep.ID
-
 	log.Printf("🚀 Deploy queued: %s (%s) on %s [%s, job %s]", project.Name, image, node.Hostname, meta.Trigger, job.ID)
 	return job, dep, nil
 }
@@ -139,7 +154,7 @@ func (d *Deployer) preferredHostPort(project *models.Project, nodeID string) int
 // prepareSnapshots gives plugins that keep their data on the Hub what a deploy needs to restore it. On a planned
 // move (the old node is still up) it also asks the old node for a last snapshot and makes the new node wait for
 // it, so a move loses nothing; after a crash the newest stored snapshot is used.
-func (d *Deployer) prepareSnapshots(project *models.Project, node *models.Node, meta DeployMeta, plugins []ResolvedPlugin) {
+func (d *Deployer) prepareSnapshots(project *models.Project, node *models.Node, meta DeployMeta, plugins []ResolvedPlugin) error {
 	var source models.Node
 	moving := meta.Trigger == TriggerMigration && project.NodeID != "" && project.NodeID != node.ID &&
 		d.db.First(&source, "id = ?", project.NodeID).Error == nil && source.Online
@@ -150,9 +165,10 @@ func (d *Deployer) prepareSnapshots(project *models.Project, node *models.Node, 
 			if job, err := newSnapshotJob(d.db, project, source.ID, plugins[i], models.SnapshotMove); err == nil {
 				after = job.ID
 			} else {
-				log.Printf("⚠️ could not queue a final snapshot of %s/%s before the move: %v", project.Name, plugins[i].PluginID, err)
+				return fmt.Errorf("could not queue final snapshot of %s/%s: %w", project.Name, plugins[i].PluginID, err)
 			}
 		}
 		fillSnapshot(project, &plugins[i], after)
 	}
+	return nil
 }

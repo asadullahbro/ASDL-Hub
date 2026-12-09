@@ -91,7 +91,14 @@ func BuildDeployCommand(spec DeploySpec) (string, []string) {
 	}
 	fmt.Fprintf(&b, "docker pull %s\n", img)
 	env = append(env, writePlugins(&b, p, spec.Plugins)...)
-	fmt.Fprintf(&b, "docker rm -f %s >/dev/null 2>&1 || true\n", name)
+	// Keep the previous container until the replacement has passed its health check.
+	// The exit trap restores it if docker run or the startup check fails.
+	backup := shellQuote(p.Name + "-asdl-previous")
+	fmt.Fprintf(&b, "OLD=%s; NAME=%s; HAD_OLD=no\n", backup, name)
+	b.WriteString("if docker inspect \"$OLD\" >/dev/null 2>&1; then echo 'previous deploy backup already exists'; exit 1; fi\n")
+	b.WriteString("restore_previous() { if [ \"$HAD_OLD\" = yes ]; then docker rm -f \"$NAME\" >/dev/null 2>&1 || true; if docker rename \"$OLD\" \"$NAME\"; then if [ \"$WAS_RUNNING\" = true ]; then docker start \"$NAME\" >/dev/null || echo 'failed to restart previous container'; fi; else echo 'failed to restore previous container'; fi; fi; }\n")
+	b.WriteString("trap restore_previous EXIT\n")
+	b.WriteString("if docker inspect \"$NAME\" >/dev/null 2>&1; then WAS_RUNNING=$(docker inspect -f '{{.State.Running}}' \"$NAME\"); docker rename \"$NAME\" \"$OLD\"; HAD_OLD=yes; if [ \"$WAS_RUNNING\" = true ]; then docker stop \"$OLD\" >/dev/null; fi; fi\n")
 
 	if p.AutoPort || len(p.Ports) == 0 {
 		writeAutoPortRun(&b, name, img, strings.Join(opts, " "), spec.PreferredHostPort)
@@ -110,6 +117,8 @@ func BuildDeployCommand(spec DeploySpec) (string, []string) {
 	fmt.Fprintf(&b, "  docker logs --tail 50 %s\n", name)
 	b.WriteString("  exit 1\n")
 	b.WriteString("fi\n")
+	b.WriteString("trap - EXIT\n")
+	b.WriteString("if [ \"$HAD_OLD\" = yes ]; then docker rm -f \"$OLD\" >/dev/null || echo 'failed to remove previous container'; fi\n")
 	fmt.Fprintf(&b, "echo 'container is running:' %s\n", name)
 	return b.String(), env
 }

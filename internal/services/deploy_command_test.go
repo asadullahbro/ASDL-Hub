@@ -30,7 +30,7 @@ func runWithFakeDocker(t *testing.T, script string, env []string, busy []string,
 { echo "CALL"; for a in "$@"; do echo "$a"; done; } >> "` + logFile + `"
 case "$1" in
   login) cat >> "` + logFile + `"; echo >> "` + logFile + `" ;;
-  inspect) echo ` + state + ` ;;
+  inspect) if [ "$2" != "-f" ]; then exit 1; fi; echo ` + state + ` ;;
   image) echo "3000/tcp " ;;
   run)
     prev=""
@@ -115,5 +115,59 @@ func TestParsePortMarker_IgnoresCommandEcho(t *testing.T) {
 	logs := "Command: set -e\necho \"ASDL_PORT_MAPPING=$HPORT:$CPORT\"\n...\nASDL_PORT_MAPPING=20001:8000\n"
 	if m, ok := ParsePortMarker(logs); !ok || m != "20001:8000" {
 		t.Errorf("got %q, %v", m, ok)
+	}
+}
+
+// A failed replacement must leave the old container available under its original name.
+func TestBuildDeployCommand_RestoresPreviousContainer(t *testing.T) {
+	for _, fail := range []bool{false, true} {
+		t.Run(map[bool]string{false: "success", true: "run fails"}[fail], func(t *testing.T) {
+			dir := t.TempDir()
+			state := filepath.Join(dir, "state")
+			if err := os.Mkdir(state, 0755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(state, "api"), []byte("old"), 0644); err != nil {
+				t.Fatal(err)
+			}
+			fake := `#!/bin/sh
+case "$1" in
+  inspect)
+    if [ "$2" = -f ]; then [ -f "$STATE/$4" ] || exit 1; echo true
+    else [ -f "$STATE/$2" ]; fi ;;
+  rename) mv "$STATE/$2" "$STATE/$3" ;;
+  stop|start|pull) : ;;
+  rm) rm -f "$STATE/$3" ;;
+  run) [ "$FAIL_RUN" != yes ] || exit 1; printf new > "$STATE/api" ;;
+esac
+`
+			if err := os.WriteFile(filepath.Join(dir, "docker"), []byte(fake), 0755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "sleep"), []byte("#!/bin/sh\nexit 0\n"), 0755); err != nil {
+				t.Fatal(err)
+			}
+			script, env := BuildDeployCommand(DeploySpec{Project: &models.Project{Name: "api", Ports: []string{"9000:8000"}}, Image: "img"})
+			cmd := exec.Command("sh", "-c", script)
+			cmd.Env = append(os.Environ(), append(env, "PATH="+dir+":"+os.Getenv("PATH"), "STATE="+state, "FAIL_RUN="+map[bool]string{true: "yes", false: "no"}[fail])...)
+			out, err := cmd.CombinedOutput()
+			if (err != nil) != fail {
+				t.Fatalf("unexpected result: %v\n%s", err, out)
+			}
+			got, err := os.ReadFile(filepath.Join(state, "api"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := "new"
+			if fail {
+				want = "old"
+			}
+			if string(got) != want {
+				t.Fatalf("container = %q, want %q", got, want)
+			}
+			if _, err := os.Stat(filepath.Join(state, "api-asdl-previous")); !os.IsNotExist(err) {
+				t.Fatal("backup was not cleaned up")
+			}
+		})
 	}
 }
