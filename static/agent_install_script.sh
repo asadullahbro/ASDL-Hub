@@ -370,6 +370,7 @@ download_agent() {
     case "$OS" in
         linux)
             BINARY="asdl-agent-linux"
+            if [ "$ARCH" = "arm64" ]; then BINARY="asdl-agent-arm64-linux"; fi
             curl -fsSL "https://github.com/asadullahbro/asdl-agent/releases/latest/download/${BINARY}" \
                 -o "$AGENT_BIN"
             chmod +x "$AGENT_BIN"

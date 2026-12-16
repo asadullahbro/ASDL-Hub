@@ -600,6 +600,7 @@ if [ "$OS" = "darwin" ]; then
     fi
 else
     BINARY="asdl-agent-linux"
+    if [ "$(uname -m)" = "aarch64" ] || [ "$(uname -m)" = "arm64" ]; then BINARY="asdl-agent-arm64-linux"; fi
     # Install coreutils if sha256sum is missing (Linux)
     if ! command -v sha256sum &>/dev/null; then
         echo "Installing coreutils for sha256sum..."
