@@ -6,6 +6,7 @@ import { api } from '@/lib/api';
 import type { NodeDetail, NodeOutage } from '@/types';
 import { Card, EmptyState } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
+import { CompactList } from '@/components/ui/CompactList';
 
 // A length of time in its two largest units: "2d 3h", "4h 5m", "2m 38s", "45s"
 export function formatDuration(totalSeconds: number): string {
@@ -71,6 +72,7 @@ export function NodeOutages({ nodeId }: { nodeId: string }) {
   const since = d.tracked_since ? new Date(d.tracked_since).getTime() : 0;
   const outages = (d.outages ?? []).filter(o => new Date(o.started_at).getTime() >= since);
   const pattern = outagePattern(outages);
+  const newestFirst = [...outages].sort((a, b) => new Date(b.started_at).getTime() - new Date(a.started_at).getTime());
 
   return (
     <Card icon={Clock} title="Availability">
@@ -98,8 +100,10 @@ export function NodeOutages({ nodeId }: { nodeId: string }) {
       {outages.length === 0 ? (
         <div className="mt-4"><EmptyState>No outages recorded.</EmptyState></div>
       ) : (
-        <div className="mt-4 divide-y divide-border border-t border-border">
-          {outages.map(o => (
+        <div className="mt-4 border-t border-border">
+         <CompactList items={newestFirst}>{visible => (
+          <div className="divide-y divide-border">
+          {visible.map(o => (
             <div key={o.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2.5 text-sm">
               <div className="text-text-primary">
                 {when(o.started_at)} <span className="text-text-muted">to</span> {o.ended_at ? when(o.ended_at) : 'now'}
@@ -124,6 +128,8 @@ export function NodeOutages({ nodeId }: { nodeId: string }) {
               )}
             </div>
           ))}
+          </div>
+         )}</CompactList>
         </div>
       )}
     </Card>

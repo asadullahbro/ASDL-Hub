@@ -100,7 +100,7 @@ export default function JobsPage() {
       />
 
       <Card flush>
-        <JobTable jobs={jobs} nodeNames={nodeNames} onViewJob={setSelectedJobId} />
+        <JobTable key={page} jobs={jobs} nodeNames={nodeNames} onViewJob={setSelectedJobId} />
       </Card>
 
       <Pagination

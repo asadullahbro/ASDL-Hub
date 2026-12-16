@@ -7,6 +7,7 @@ import { Button } from '../ui/Button';
 import { EmptyState } from '../ui/Card';
 import { tdClass, thClass } from '../ui/Modal';
 import { jobTypeLabel } from '@/lib/labels';
+import { ShowMore, useCompact } from '../ui/CompactList';
 
 interface JobTableProps {
   jobs: Job[];
@@ -15,6 +16,7 @@ interface JobTableProps {
 }
 
 export function JobTable({ jobs, nodeNames = {}, onViewJob }: JobTableProps) {
+  const compact = useCompact(jobs);
   if (jobs.length === 0) {
     return <EmptyState>No jobs yet.</EmptyState>;
   }
@@ -33,7 +35,7 @@ export function JobTable({ jobs, nodeNames = {}, onViewJob }: JobTableProps) {
           </tr>
         </thead>
         <tbody className="divide-y divide-border">
-          {jobs.map(job => (
+          {compact.visible.map(job => (
             <tr key={job.id} className="hover:bg-surface-hover transition-colors cursor-pointer" onClick={() => onViewJob(job.id)}>
               <td className={`${tdClass} font-mono text-xs text-text-secondary`}>{job.id.slice(0, 8)}</td>
               <td className={`${tdClass} text-text-primary whitespace-nowrap`}>{jobTypeLabel(job.type)}</td>
@@ -55,6 +57,7 @@ export function JobTable({ jobs, nodeNames = {}, onViewJob }: JobTableProps) {
           ))}
         </tbody>
       </table>
+      <ShowMore hidden={compact.hidden} expanded={compact.expanded} onToggle={compact.toggle} className="pb-2" />
     </div>
   );
 }

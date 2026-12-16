@@ -8,6 +8,7 @@ import { ArrowLeftRight, ArrowRight, Plus } from 'lucide-react';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Button } from '@/components/ui/Button';
 import { JobStatusBadge } from '@/components/ui/Badge';
+import { ShowMore, useCompact } from '@/components/ui/CompactList';
 import { Card, EmptyState } from '@/components/ui/Card';
 import { Field, Modal, inputClass, tdClass, thClass } from '@/components/ui/Modal';
 
@@ -25,6 +26,7 @@ export default function MigrationsPage() {
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState({ total: 0, pages: 0, limit: 20 });
   const limit = 20;
+  const compact = useCompact(migrations);
 
   const loadData = useCallback(async () => {
     try {
@@ -127,7 +129,7 @@ export default function MigrationsPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
-                {migrations.map(m => {
+                {compact.visible.map(m => {
                   const took =
                     m.completed_at && m.created_at
                       ? Math.round((new Date(m.completed_at).getTime() - new Date(m.created_at).getTime()) / 1000)
@@ -151,6 +153,7 @@ export default function MigrationsPage() {
                 })}
               </tbody>
             </table>
+            <ShowMore hidden={compact.hidden} expanded={compact.expanded} onToggle={compact.toggle} className="pb-2" />
           </div>
         )}
       </Card>

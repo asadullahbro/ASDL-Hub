@@ -1,5 +1,6 @@
 'use client';
 
+import { CompactList } from '@/components/ui/CompactList';
 import { useEffect, useState } from 'react';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
@@ -57,8 +58,9 @@ function TokensCard() {
           {tokens.length === 0 ? (
             <p className="text-sm text-text-secondary">No tokens yet.</p>
           ) : (
+            <CompactList items={tokens}>{visible => (
             <List>
-              {tokens.map(t => (
+              {visible.map(t => (
                 <Row key={t.id}>
                   <div className="flex-1 min-w-0">
                     <div className="text-xs font-medium text-text-primary">{t.name}</div>
@@ -70,6 +72,7 @@ function TokensCard() {
                 </Row>
               ))}
             </List>
+            )}</CompactList>
           )}
 
           {newToken && (

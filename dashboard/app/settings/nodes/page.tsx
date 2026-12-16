@@ -1,5 +1,6 @@
 'use client';
 
+import { CompactList } from '@/components/ui/CompactList';
 import { useEffect, useState } from 'react';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
@@ -61,8 +62,9 @@ function Enrollment() {
         </div>
 
         {tokens.length > 0 && (
-          <List>
-            {tokens.map(t => {
+          <CompactList items={tokens}>{visible => (
+<List>
+            {visible.map(t => {
               const expired = new Date(t.expires_at) < new Date();
               return (
                 <Row key={t.id}>
@@ -91,6 +93,7 @@ function Enrollment() {
               );
             })}
           </List>
+)}</CompactList>
         )}
 
         <form onSubmit={create} noValidate className="flex gap-2">
