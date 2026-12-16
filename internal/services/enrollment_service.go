@@ -278,9 +278,10 @@ var ErrInvalidEnrollmentToken = errors.New("invalid or expired enrollment token"
 // ErrRollbackDenied means the rollback didn't come from the node's installer.
 var ErrRollbackDenied = errors.New("only the installer that enrolled this node can roll it back, within an hour")
 
-// helpers for RSA key generation
+// helpers for RSA key generation. 2048 bits: 4096 took ~17s on the 1-core Hub
+// server, longer than the 15s HTTP write timeout, so enrollment replies were dropped.
 func generateRSAKey() (*rsa.PrivateKey, error) {
-	return rsa.GenerateKey(rand.Reader, 4096)
+	return rsa.GenerateKey(rand.Reader, 2048)
 }
 
 func encodePrivateKeyToPEM(key *rsa.PrivateKey) string {
