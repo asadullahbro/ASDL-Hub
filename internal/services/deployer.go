@@ -101,6 +101,9 @@ func (d *Deployer) dispatch(project *models.Project, node *models.Node, image st
 		Scope:       models.AppScope(project.ID),
 		CreatedAt:   now,
 	}
+	if project.Emulate {
+		job.Payload = &models.JobPayload{Image: image, ContainerName: project.Name, Operation: "deploy", AllowEmulation: true}
+	}
 	dep := &models.Deployment{
 		ID:            uuid.New().String(),
 		ProjectID:     project.ID,

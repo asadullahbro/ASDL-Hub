@@ -142,6 +142,10 @@ func (s *MigrationService) MigrateToNode(projectID, targetNodeID string) {
 		log.Printf("⚠️ MigrateToNode: target node %s not found", targetNodeID)
 		return
 	}
+	if !archAllowed(&project, &targetNode) {
+		log.Printf("⚠️ MigrateToNode: not moving %s to %s, its image does not run on %s", project.Name, targetNode.Hostname, targetNode.Architecture)
+		return
+	}
 	if port := fixedPortClash(s.db, &targetNode, &project); port != 0 {
 		log.Printf("⚠️ MigrateToNode: not moving %s to %s, its fixed port %d is taken there", project.Name, targetNode.Hostname, port)
 		return
@@ -274,6 +278,10 @@ func (s *MigrationService) MigrateProject(c *gin.Context) {
 		return
 	}
 
+	if !archAllowed(&project, &targetNode) {
+		c.JSON(http.StatusConflict, gin.H{"error": project.ArchMismatchMessage(&targetNode)})
+		return
+	}
 	if port := fixedPortClash(s.db, &targetNode, &project); port != 0 {
 		c.JSON(http.StatusConflict, gin.H{"error": fmt.Sprintf(
 			"port %d is already taken on %s, and %s is set to that fixed port; pick another node or switch %s to automatic ports",

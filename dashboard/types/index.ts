@@ -162,6 +162,10 @@ export interface Project {
   auto_port?: boolean;
   // Stays on its node: failover and maintenance never move it elsewhere.
   pinned?: boolean;
+  // Platforms the image is built for ("linux/amd64"); empty when not known yet.
+  platforms?: string[] | null;
+  // Allow running an image of another architecture under emulation.
+  emulate?: boolean;
   // Values come back masked; sending a masked value back keeps it.
   env_vars?: { key: string; value: string }[] | null;
   uptime: number;

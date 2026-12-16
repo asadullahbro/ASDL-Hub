@@ -20,6 +20,8 @@ type JobPayload struct {
 	EnvVars       []EnvVar  `json:"env_vars"`
 	Operation     string    `json:"operation"` // "stop", "start", "deploy", "migrate"
 	MigrationID   string    `json:"migration_id"`
+	// AllowEmulation lets the agent run an image built for another architecture under QEMU.
+	AllowEmulation bool `json:"allow_emulation"`
 }
 
 type Job struct {
@@ -33,9 +35,11 @@ type Job struct {
 	Environment EncryptedStrings `gorm:"type:text" json:"environment"`
 	Logs        string           `gorm:"type:text" json:"logs"`
 	ExitCode    int              `json:"exit_code"`
-	Retries     int              `json:"retries"`
-	MaxRetries  int              `json:"max_retries"`
-	Timeout     int              `json:"timeout"`
+	// ErrorCode is the agent's reason code for a failure ("arch_mismatch").
+	ErrorCode  string `gorm:"size:50" json:"error_code,omitempty"`
+	Retries    int    `json:"retries"`
+	MaxRetries int    `json:"max_retries"`
+	Timeout    int    `json:"timeout"`
 	// Scope is what the job works on, "app:<project id>" or "container:<name>". Jobs with different scopes may
 	// run at the same time on a node that allows parallel jobs; jobs with the same scope run one after another,
 	// and a job with no scope (agent updates, ad-hoc commands) runs alone.
@@ -53,6 +57,9 @@ const (
 	JobStatusFailed    = "failed"
 	JobStatusCancelled = "cancelled"
 )
+
+// ErrorCodeArchMismatch is what the agent reports when the image cannot run on its node's architecture.
+const ErrorCodeArchMismatch = "arch_mismatch"
 
 const (
 	JobTypeDeploy  = "deploy"

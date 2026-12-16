@@ -265,6 +265,10 @@ func (s *ProjectService) UpdateProject(c *gin.Context) {
 		RoutePath *string `json:"route_path"`
 		// nil keeps the current setting.
 		Pinned *bool `json:"pinned"`
+		// nil keeps the current setting; true lets an image run emulated on a node of another architecture.
+		Emulate *bool `json:"emulate"`
+		// nil keeps the current platforms; a list replaces them, and an empty one makes them unknown again.
+		Platforms *[]string `json:"platforms"`
 	}
 
 	if err := c.BindJSON(&req); err != nil {
@@ -329,6 +333,17 @@ func (s *ProjectService) UpdateProject(c *gin.Context) {
 	}
 	if req.Pinned != nil {
 		project.Pinned = *req.Pinned
+	}
+	if req.Emulate != nil {
+		project.Emulate = *req.Emulate
+	}
+	if req.Platforms != nil {
+		project.Platforms = models.CleanPlatforms(*req.Platforms)
+		project.IncompatibleNodes = nil
+	}
+	if moveTo != nil && !archAllowed(&project, moveTo) {
+		c.JSON(http.StatusConflict, gin.H{"error": project.ArchMismatchMessage(moveTo)})
+		return
 	}
 	if req.Image != "" {
 		project.Image = req.Image
@@ -412,8 +427,20 @@ func (s *ProjectService) redeploy(project *models.Project) (*models.Job, error) 
 // deployImage starts image on the project's node (or the best online one when that node is unavailable).
 func (s *ProjectService) deployImage(project *models.Project, image, trigger string) (*models.Job, error) {
 	var node models.Node
-	if err := s.db.Scopes(models.Available).First(&node, "id = ?", project.NodeID).Error; err != nil {
-		if err := s.db.Scopes(models.Available).Order("health_score desc").First(&node).Error; err != nil {
+	if err := s.db.Scopes(models.Available).First(&node, "id = ?", project.NodeID).Error; err != nil || !project.CanRunOn(&node) {
+		var nodes []models.Node
+		s.db.Scopes(models.Available).Order("health_score desc").Find(&nodes)
+		found := false
+		for i := range nodes {
+			if project.CanRunOn(&nodes[i]) {
+				node, found = nodes[i], true
+				break
+			}
+		}
+		if !found {
+			if len(nodes) > 0 {
+				return nil, fmt.Errorf("%s", NoCompatibleNodeMessage(project))
+			}
 			return nil, fmt.Errorf("no online node to run it on")
 		}
 	}

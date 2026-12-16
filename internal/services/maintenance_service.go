@@ -75,11 +75,19 @@ func (s *NodeOpsService) SetMaintenance(node *models.Node, on bool, by string) (
 			log.Printf("📌 %s stays on %s during maintenance: it is pinned to this node", p.Name, node.Hostname)
 			continue
 		}
+		var others []models.Node
+		s.db.Scopes(models.Available).Where("id <> ?", node.ID).Order("health_score desc").Find(&others)
 		var target models.Node
-		if err := s.db.Scopes(models.Available).Where("id <> ?", node.ID).
-			Order("health_score desc").First(&target).Error; err != nil {
+		found := false
+		for i := range others {
+			if archAllowed(p, &others[i]) {
+				target, found = others[i], true
+				break
+			}
+		}
+		if !found {
 			res.Stays = append(res.Stays, p.Name)
-			log.Printf("⚠️ %s stays on %s during maintenance: no other node available", p.Name, node.Hostname)
+			log.Printf("⚠️ %s stays on %s during maintenance: no other node available that can run its image", p.Name, node.Hostname)
 			continue
 		}
 		if _, _, err := s.deployer.Dispatch(p, &target, p.Image, DeployMeta{

@@ -202,16 +202,16 @@ func (h *DeployHandler) findOrCreateProject(claims *githuboidc.OIDCClaims, image
 func (h *DeployHandler) targetNode(project *models.Project) (*models.Node, error) {
 	if project.NodeID != "" {
 		var current models.Node
-		if h.db.Scopes(models.Available).First(&current, "id = ?", project.NodeID).Error == nil {
+		if h.db.Scopes(models.Available).First(&current, "id = ?", project.NodeID).Error == nil && project.CanRunOn(&current) {
 			return &current, nil
 		}
 	}
-	return h.bestNode()
+	return h.bestNode(project)
 }
 
-func (h *DeployHandler) bestNode() (*models.Node, error) {
+func (h *DeployHandler) bestNode(project *models.Project) (*models.Node, error) {
 	if services.IsBalanced(h.db) {
-		if n := services.BalancedNode(h.db); n != nil {
+		if n := services.BalancedNode(h.db, project); n != nil {
 			return n, nil
 		}
 		return nil, fmt.Errorf("no online nodes available")
@@ -219,18 +219,22 @@ func (h *DeployHandler) bestNode() (*models.Node, error) {
 	var masterSetting models.Setting
 	if h.db.First(&masterSetting, "key = ?", "master_node_id").Error == nil && masterSetting.Value != "" {
 		var master models.Node
-		if h.db.Scopes(models.Available).First(&master, "id = ?", masterSetting.Value).Error == nil {
+		if h.db.Scopes(models.Available).First(&master, "id = ?", masterSetting.Value).Error == nil && project.CanRunOn(&master) {
 			return &master, nil
 		}
 	}
 
-	var node models.Node
-	if err := h.db.Scopes(models.Available).
-		Order("health_score desc").
-		First(&node).Error; err != nil {
-		return nil, fmt.Errorf("no online nodes available")
+	var nodes []models.Node
+	h.db.Scopes(models.Available).Order("health_score desc").Find(&nodes)
+	for i := range nodes {
+		if project.CanRunOn(&nodes[i]) {
+			return &nodes[i], nil
+		}
 	}
-	return &node, nil
+	if len(nodes) > 0 {
+		return nil, fmt.Errorf("%s", services.NoCompatibleNodeMessage(project))
+	}
+	return nil, fmt.Errorf("no online nodes available")
 }
 
 func (h *DeployHandler) markStatus(id, status, errMsg string) {

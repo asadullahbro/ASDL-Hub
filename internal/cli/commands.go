@@ -19,6 +19,7 @@ type node struct {
 	Hostname         string     `json:"hostname"`
 	VPNIP            string     `json:"vpn_ip"`
 	OS               string     `json:"os"`
+	Architecture     string     `json:"architecture"`
 	Online           bool       `json:"online"`
 	Maintenance      bool       `json:"maintenance"`
 	AgentVersion     string     `json:"agent_version"`
@@ -75,6 +76,8 @@ type project struct {
 	Image        string    `json:"image"`
 	Ports        []string  `json:"ports"`
 	Pinned       bool      `json:"pinned"`
+	Platforms    []string  `json:"platforms"`
+	Emulate      bool      `json:"emulate"`
 	LastDeployed time.Time `json:"last_deployed"`
 	EnvVars      []struct {
 		Key string `json:"key"`
@@ -335,9 +338,9 @@ func (e *env) nodes(c *client) error {
 	}
 	up := c.uptimes()
 	w := e.table()
-	fmt.Fprintln(w, "NODE\tSTATE\tADDRESS\tAGENT\tMEMORY GB\tDISK GB\tAPPS\tJOBS\tLAST SEEN\tUPTIME 7D\tLAST OUTAGE")
+	fmt.Fprintln(w, "NODE\tSTATE\tARCH\tADDRESS\tAGENT\tMEMORY GB\tDISK GB\tAPPS\tJOBS\tLAST SEEN\tUPTIME 7D\tLAST OUTAGE")
 	for _, n := range list {
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s/%s\t%s/%s\t%d\t%s\t%s\t%s\t%s\n", n.Hostname, e.nodeState(n), n.VPNIP, orDash(n.AgentVersion),
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s/%s\t%s/%s\t%d\t%s\t%s\t%s\t%s\n", n.Hostname, e.nodeState(n), orDash(n.Architecture), n.VPNIP, orDash(n.AgentVersion),
 			gb(n.MemoryUsed), gb(n.MemoryTotal), gb(n.DiskUsed), gb(n.DiskTotal), count[n.ID], jobsCell(n), ago(n.LastHeartbeat),
 			uptimeCell(up[n.ID]), lastOutageCell(up[n.ID]))
 	}
@@ -437,6 +440,12 @@ func (e *env) app(c *client, name string) error {
 	fmt.Fprintf(w, "Address\t%s\n", appAddress(*p))
 	fmt.Fprintf(w, "Image\t%s\n", orDash(p.Image))
 	fmt.Fprintf(w, "Ports\t%s\n", orDash(strings.Join(p.Ports, ", ")))
+	platforms := "unknown (learned from the next deploy)"
+	if len(p.Platforms) > 0 {
+		platforms = strings.Join(p.Platforms, ", ")
+	}
+	fmt.Fprintf(w, "Platforms\t%s\n", platforms)
+	fmt.Fprintf(w, "Emulate\t%t\n", p.Emulate)
 	fmt.Fprintf(w, "Repository\t%s\n", orDash(p.Repository))
 	fmt.Fprintf(w, "Deployed\t%s\n", ago(p.LastDeployed))
 	keys := make([]string, len(p.EnvVars))

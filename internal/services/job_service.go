@@ -192,6 +192,10 @@ func (s *JobService) Complete(c *gin.Context) {
 		Status   string `json:"status"`
 		Logs     string `json:"logs"`
 		ExitCode int    `json:"exit_code"`
+		// What the agent learned about the image of a deploy; absent from older agents.
+		ErrorCode      string   `json:"error_code"`
+		ImagePlatforms []string `json:"image_platforms"`
+		ImageArch      string   `json:"image_arch"`
 	}
 
 	if err := c.BindJSON(&req); err != nil {
@@ -227,6 +231,7 @@ func (s *JobService) Complete(c *gin.Context) {
 	job.Status = req.Status
 	job.Logs = req.Logs
 	job.ExitCode = req.ExitCode
+	job.ErrorCode = req.ErrorCode
 	now := time.Now()
 	job.CompletedAt = &now
 	// The environment can hold secrets and is only needed while the job runs.
@@ -252,7 +257,7 @@ func (s *JobService) Complete(c *gin.Context) {
 	}
 
 	if job.Type == models.JobTypeDeploy {
-		s.completeDeploy(&job, now)
+		s.completeDeploy(&job, now, req.ImagePlatforms, req.ImageArch)
 	}
 	s.moves.jobReported(&job)
 
@@ -263,7 +268,7 @@ func (s *JobService) Complete(c *gin.Context) {
 // project. On success the project is marked running on the job's node, and if
 // it previously ran on another node, the old container there is removed (the
 // job waits for that node if it is offline).
-func (s *JobService) completeDeploy(job *models.Job, now time.Time) {
+func (s *JobService) completeDeploy(job *models.Job, now time.Time, imagePlatforms []string, imageArch string) {
 	succeeded := job.Status == models.JobStatusCompleted
 
 	var dep models.Deployment
@@ -297,6 +302,8 @@ func (s *JobService) completeDeploy(job *models.Job, now time.Time) {
 		log.Printf("⚠️ No project for deployment %s: %v", dep.ID, err)
 		return
 	}
+	s.learnPlatforms(&project, job, succeeded, imagePlatforms, imageArch)
+
 	// A newer deploy has been dispatched since this one; let that one decide
 	// where the project runs. But if this one succeeded on a node that the
 	// newer deploy is not using, its container is now a stray copy of the
@@ -318,6 +325,12 @@ func (s *JobService) completeDeploy(job *models.Job, now time.Time) {
 		}
 	}
 
+	// An image that cannot run on the node is not a broken app: put it where it can run.
+	retried, archNote := false, ""
+	if !succeeded && job.ErrorCode == models.ErrorCodeArchMismatch {
+		retried, archNote = s.retryOnCompatibleNode(&project, &dep, job, now)
+	}
+
 	if !succeeded {
 		log.Printf("❌ Deploy of %s failed on node %s (job %s, %s)", project.Name, job.NodeID, job.ID, dep.Trigger)
 		msg := fmt.Sprintf("Deploying %s on %s failed.", project.Name, s.nodeName(job.NodeID))
@@ -328,6 +341,9 @@ func (s *JobService) completeDeploy(job *models.Job, now time.Time) {
 		default:
 			msg += fmt.Sprintf(" Check the copy on %s; it may have been stopped for a final snapshot.", s.nodeName(project.NodeID))
 		}
+		if archNote != "" {
+			msg += " " + archNote
+		}
 		notify(Event{
 			Type: EventDeployFailed, Level: LevelError,
 			Title: project.Name + " failed to deploy", Message: msg,
@@ -336,7 +352,10 @@ func (s *JobService) completeDeploy(job *models.Job, now time.Time) {
 			URL:       link("/jobs?id=" + job.ID),
 			ProjectID: project.ID, Project: project.Name, Node: s.nodeName(job.NodeID),
 		})
-		if project.NodeID == "" {
+		if retried {
+			// A deploy on a node that can run the image is already queued.
+			s.db.Model(&project).Updates(map[string]interface{}{"status": "deploying", "health_status": "unknown"})
+		} else if project.NodeID == "" {
 			// Never ran anywhere, so nothing is serving.
 			s.db.Model(&project).Updates(map[string]interface{}{"status": "failed", "health_status": "unhealthy"})
 		} else {
@@ -403,6 +422,67 @@ func (s *JobService) completeDeploy(job *models.Job, now time.Time) {
 		}
 	}
 	s.routesChanged()
+}
+
+// learnPlatforms records what a deploy result says about the image's architectures. A successful deploy that
+// lists platforms replaces what is known (so a rebuilt multi-arch image is noticed). An arch_mismatch records the
+// platforms when the agent knows them, and otherwise that the node cannot run the image.
+func (s *JobService) learnPlatforms(project *models.Project, job *models.Job, succeeded bool, platforms []string, arch string) {
+	clean := models.CleanPlatforms(platforms)
+	switch {
+	case succeeded && len(clean) > 0:
+		project.Platforms, project.IncompatibleNodes = clean, nil
+	case job.ErrorCode == models.ErrorCodeArchMismatch:
+		if len(clean) == 0 && models.NormalizeArch(arch) != "" {
+			clean = []string{"linux/" + models.NormalizeArch(arch)}
+		}
+		if len(clean) > 0 {
+			project.Platforms = clean
+		} else if !hasString(project.IncompatibleNodes, job.NodeID) {
+			project.IncompatibleNodes = append(append([]string{}, project.IncompatibleNodes...), job.NodeID)
+		}
+	default:
+		return
+	}
+	s.db.Model(project).Select("platforms", "incompatible_nodes").Updates(&models.Project{Platforms: project.Platforms, IncompatibleNodes: project.IncompatibleNodes})
+}
+
+// retryOnCompatibleNode answers a deploy that failed with arch_mismatch. If the app is not serving from another
+// node, it deploys the same image on the best node whose architecture the image supports. It returns whether it
+// did, and otherwise a sentence saying why not.
+func (s *JobService) retryOnCompatibleNode(project *models.Project, dep *models.Deployment, job *models.Job, now time.Time) (bool, string) {
+	// A planned move is settled by its coordinator (the old copy keeps serving, or comes back).
+	if s.moves.byDeployment(dep.ID) != nil {
+		return false, ""
+	}
+	// If the app still runs fine on another online node, the failed deploy was only a move there: leave it.
+	if project.NodeID != "" && project.NodeID != job.NodeID {
+		var current models.Node
+		if s.db.Scopes(models.Available).First(&current, "id = ?", project.NodeID).Error == nil {
+			return false, ""
+		}
+	}
+	if project.DeploymentID != "" && project.DeploymentID != dep.ID {
+		return false, "" // a newer deploy has taken over
+	}
+	excluded := append([]string{job.NodeID}, project.IncompatibleNodes...)
+	ranked := rankPlacements(placementCandidates(s.db, project, excluded, now))
+	if len(ranked) == 0 {
+		return false, NoCompatibleNodeMessage(project) + "."
+	}
+	target := ranked[0].Node
+	trigger := dep.Trigger
+	if trigger == "" || trigger == TriggerMigration {
+		trigger = TriggerManual
+	}
+	if _, _, err := NewDeployer(s.db).Dispatch(project, &target, dep.ImageName, DeployMeta{
+		Trigger: trigger, Repository: dep.Repository, Branch: dep.Branch, Commit: dep.Commit,
+	}); err != nil {
+		log.Printf("⚠️ Could not retry %s on %s after an architecture mismatch: %v", project.Name, target.Hostname, err)
+		return false, ""
+	}
+	log.Printf("🏗️ %s's image does not run on %s (%s); retrying on %s", project.Name, s.nodeName(job.NodeID), project.Platforms, target.Hostname)
+	return true, fmt.Sprintf("The image does not run on that node's architecture, so it is being deployed on %s instead.", target.Hostname)
 }
 
 // removeStrayCopy queues removal of project's container (and companions) on
@@ -698,7 +778,7 @@ func (s *JobService) failStuckJobs(now time.Time) {
 		s.db.Save(j)
 		log.Printf("⚠️ Job %s (%s) was running for %s without a result; marked failed", j.ID, j.Type, now.Sub(*j.StartedAt).Round(time.Minute))
 		if j.Type == models.JobTypeDeploy {
-			s.completeDeploy(j, now)
+			s.completeDeploy(j, now, nil, "")
 		}
 		s.moves.jobReported(j)
 	}

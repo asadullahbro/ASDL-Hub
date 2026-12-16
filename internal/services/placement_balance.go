@@ -59,12 +59,16 @@ func appCounts(db *gorm.DB) map[string]int {
 
 // BalancedNode is the available node that would carry the least per GB of RAM with one more app, among nodes
 // with headroom when there are any. Ties go to the healthier node. Nil when no node is available.
-func BalancedNode(db *gorm.DB) *models.Node {
+// project, when given, limits it to nodes its image can run on.
+func BalancedNode(db *gorm.DB, project *models.Project) *models.Node {
 	var nodes []models.Node
 	db.Scopes(models.Available).Find(&nodes)
 	counts := appCounts(db)
 	cands := make([]placementCandidate, 0, len(nodes))
 	for _, n := range nodes {
+		if project != nil && !project.CanRunOn(&n) {
+			continue
+		}
 		cands = append(cands, placementCandidate{Node: n, Uptime7d: -1, Balanced: true, Load: appLoad(counts[n.ID]+1, &n)})
 	}
 	ranked := rankPlacements(cands)
@@ -135,7 +139,7 @@ func planRebalance(db *gorm.DB) ([]RebalanceMove, []NodeBalance) {
 					continue
 				}
 				for k, p := range byNode[src.ID] {
-					if fixedPortClash(db, dst, &p) != 0 {
+					if fixedPortClash(db, dst, &p) != 0 || !p.NativeOn(dst.Architecture) {
 						continue
 					}
 					moves = append(moves, RebalanceMove{ProjectID: p.ID, Project: p.Name, FromID: src.ID, From: src.Hostname, ToID: dst.ID, To: dst.Hostname})

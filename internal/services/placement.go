@@ -1,6 +1,7 @@
 package services
 
 import (
+	"fmt"
 	"math"
 	"net/http"
 	"regexp"
@@ -80,6 +81,33 @@ func fixedPortClash(db *gorm.DB, node *models.Node, project *models.Project) int
 	return 0
 }
 
+// archAllowed reports whether project may be placed on node as far as architecture goes: its image is built for
+// the node's architecture, or its platforms are unknown (then it is tried), or emulation is on. A node where an
+// image of unknown platforms already failed with an architecture mismatch is not tried again unless emulating.
+func archAllowed(project *models.Project, node *models.Node) bool {
+	if project.Emulate {
+		return true
+	}
+	for _, id := range project.IncompatibleNodes {
+		if id == node.ID {
+			return false
+		}
+	}
+	return project.NativeOn(node.Architecture)
+}
+
+// NoCompatibleNodeMessage is why nothing can run project: its image is built for architectures no online node has.
+func NoCompatibleNodeMessage(project *models.Project) string {
+	var archs []string
+	for _, pl := range models.CleanPlatforms(project.Platforms) {
+		archs = append(archs, strings.TrimPrefix(pl, "linux/"))
+	}
+	if len(archs) == 0 {
+		return "no node can run this image"
+	}
+	return fmt.Sprintf("image is %s only; no %s node online", strings.Join(models.CleanPlatforms(project.Platforms), ", "), strings.Join(archs, "/"))
+}
+
 // placementCandidate is what the ranking knows about a node that could take an app.
 type placementCandidate struct {
 	Node         models.Node
@@ -89,6 +117,9 @@ type placementCandidate struct {
 	// Balanced ranks by Load (apps per GB of RAM once this app is added) instead of the master and the score.
 	Balanced bool
 	Load     float64
+	// Emulated is true when the app's image is built for another architecture than this node's and the app is
+	// allowed to run emulated there. Native nodes rank ahead of it.
+	Emulated bool
 }
 
 // score is the node's health score blended with how reliably it has actually stayed up, minus a penalty for
@@ -126,6 +157,9 @@ func rankPlacements(cands []placementCandidate) []placementCandidate {
 		if a.hasHeadroom() != b.hasHeadroom() {
 			return a.hasHeadroom()
 		}
+		if a.Emulated != b.Emulated {
+			return !a.Emulated
+		}
 		if a.Balanced && b.Balanced && a.Load != b.Load {
 			return a.Load < b.Load
 		}
@@ -141,7 +175,8 @@ func rankPlacements(cands []placementCandidate) []placementCandidate {
 }
 
 // placementCandidates gathers the nodes that could take the project (online, not in maintenance, not the one it
-// is on, not one a failover to just failed on, and not one where its fixed port is taken), with the facts the
+// is on, not one a failover to just failed on, not one where its fixed port is taken, and not one whose
+// architecture its image does not support), with the facts the
 // ranking needs.
 func placementCandidates(db *gorm.DB, project *models.Project, excluded []string, now time.Time) []placementCandidate {
 	q := db.Scopes(models.Available).Where("id != ?", project.NodeID)
@@ -167,7 +202,10 @@ func placementCandidates(db *gorm.DB, project *models.Project, excluded []string
 		if port := fixedPortClash(db, &nodes[i], project); port != 0 {
 			continue // its docker run would fail: "port is already allocated"
 		}
-		c := placementCandidate{Node: nodes[i], Uptime7d: -1, IsMaster: hasMaster && nodes[i].ID == master.Value}
+		if !archAllowed(project, &nodes[i]) {
+			continue // the image would crash there with "exec format error"
+		}
+		c := placementCandidate{Node: nodes[i], Uptime7d: -1, Emulated: !project.NativeOn(nodes[i].Architecture), IsMaster: hasMaster && nodes[i].ID == master.Value}
 		if balanced {
 			c.Balanced, c.Load = true, appLoad(counts[nodes[i].ID]+1, &nodes[i])
 		}
@@ -196,6 +234,9 @@ type PlacementOption struct {
 	Headroom     bool     `json:"headroom"`
 	Master       bool     `json:"master"`
 	Recommended  bool     `json:"recommended"`
+	Architecture string   `json:"architecture"`
+	// Emulated is true when the app would run under emulation there.
+	Emulated bool `json:"emulated"`
 }
 
 func freePercent(total, used int64) *int {
@@ -220,7 +261,7 @@ func (s *HealthService) GetPlacement(c *gin.Context) {
 			NodeID: r.Node.ID, Hostname: r.Node.Hostname, Score: r.score(), HealthScore: r.Node.HealthScore,
 			OutagesToday: r.OutagesToday, FreeMemory: freePercent(r.Node.MemoryTotal, r.Node.MemoryUsed),
 			FreeDisk: freePercent(r.Node.DiskTotal, r.Node.DiskUsed), Headroom: r.hasHeadroom(),
-			Master: r.IsMaster, Recommended: i == 0,
+			Master: r.IsMaster, Recommended: i == 0, Architecture: r.Node.Architecture, Emulated: r.Emulated,
 		}
 		if r.Uptime7d >= 0 {
 			u := r.Uptime7d

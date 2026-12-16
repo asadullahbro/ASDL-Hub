@@ -413,14 +413,14 @@ func applyEnvChanges(lines []string, changes map[string]*string) []string {
 
 // --- App settings ---
 
-// app set <app> domain=... path=... image=... description=... ports=8080:80,... node=... pinned=true|false
+// app set <app> domain=... path=... image=... description=... ports=8080:80,... node=... pinned=true|false emulate=true|false platforms=linux/amd64,...
 func (e *env) appSet(c *client, name string, pairs []string) error {
 	p, err := c.findApp(name)
 	if err != nil {
 		return err
 	}
 	if len(pairs) == 0 {
-		return usageError{"expected asdl-hub app set <app> key=value ... (domain, path, image, description, ports, node, pinned)"}
+		return usageError{"expected asdl-hub app set <app> key=value ... (domain, path, image, description, ports, node, pinned, emulate, platforms)"}
 	}
 	body := map[string]interface{}{}
 	for _, kv := range pairs {
@@ -456,8 +456,22 @@ func (e *env) appSet(c *client, name string, pairs []string) error {
 				return usageError{"pinned must be true or false"}
 			}
 			body["pinned"] = b
+		case "emulate":
+			b, err := strconv.ParseBool(v)
+			if err != nil {
+				return usageError{"emulate must be true or false"}
+			}
+			body["emulate"] = b
+		case "platforms":
+			list := []string{}
+			for _, x := range strings.Split(v, ",") {
+				if x = strings.TrimSpace(x); x != "" && x != "unknown" {
+					list = append(list, x)
+				}
+			}
+			body["platforms"] = list // empty or "unknown": the Hub learns them again
 		default:
-			return usageError{fmt.Sprintf("unknown setting %q (domain, path, image, description, ports, node, pinned)", k)}
+			return usageError{fmt.Sprintf("unknown setting %q (domain, path, image, description, ports, node, pinned, emulate, platforms)", k)}
 		}
 	}
 	if err := c.do("PUT", "/projects/"+p.ID, body, nil); err != nil {

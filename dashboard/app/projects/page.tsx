@@ -56,6 +56,7 @@ export default function ProjectsPage() {
     env: '',
     status: '',
     pinned: false,
+    emulate: false,
   });
   const [saving, setSaving] = useState(false);
 
@@ -107,6 +108,7 @@ export default function ProjectsPage() {
       env: envText(project),
       status: project.status,
       pinned: Boolean(project.pinned),
+      emulate: Boolean(project.emulate),
     });
   };
 
@@ -123,6 +125,7 @@ export default function ProjectsPage() {
         image: editForm.image,
         status: editForm.status,
         pinned: editForm.pinned,
+        emulate: editForm.emulate,
       };
       // Only send ports and env when edited: changing them redeploys the app.
       const originalPorts = editingProject.auto_port ? '' : editingProject.ports?.join(', ') || '';
@@ -303,7 +306,7 @@ export default function ProjectsPage() {
           ].map(({ label, key, help }) => (
             <Field key={key} label={label} help={help}>
               <input
-                value={editForm[key as Exclude<keyof typeof editForm, 'pinned'>]}
+                value={editForm[key as Exclude<keyof typeof editForm, 'pinned' | 'emulate'>]}
                 onChange={e => setEditForm(f => ({ ...f, [key]: e.target.value }))}
                 className={inputClass}
               />
@@ -346,6 +349,22 @@ export default function ProjectsPage() {
               Stay on this node
               <span className="block text-xs text-text-muted">
                 Failover and maintenance never move this app. If its node goes down, the app stays down until the node is back.
+              </span>
+            </span>
+          </label>
+          <label className="flex items-start gap-2 cursor-pointer">
+            <input
+              type="checkbox"
+              className="mt-0.5 accent-[#f59e0b]"
+              checked={editForm.emulate}
+              onChange={e => setEditForm(f => ({ ...f, emulate: e.target.checked }))}
+            />
+            <span className="text-sm">
+              Allow emulation
+              <span className="block text-xs text-text-muted">
+                Image platforms: {editingProject.platforms && editingProject.platforms.length > 0 ? editingProject.platforms.join(', ') : 'unknown (learned from the next deploy)'}.
+                When on, a node of another architecture may run the image under QEMU, slowly; matching nodes are still preferred.
+                When off, apps only go to nodes their image is built for.
               </span>
             </span>
           </label>
