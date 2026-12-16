@@ -67,7 +67,7 @@ func (h *DeployHandler) Deploy(c *gin.Context) {
 
 	environment, ok := authorizedEnvironment(claims.Environment, req.Environment)
 	if !ok {
-		c.JSON(http.StatusForbidden, gin.H{"error": "a matching GitHub Actions environment is required"})
+		c.JSON(http.StatusForbidden, gin.H{"error": environmentError(claims.Environment, req.Environment)})
 		return
 	}
 
@@ -153,6 +153,16 @@ func (h *DeployHandler) Deploy(c *gin.Context) {
 		NodeID:       node.ID,
 		Status:       "dispatched",
 	})
+}
+
+// environmentError says how to fix a deploy whose token carried no matching GitHub Actions environment. Both
+// names come from the workflow itself, so echoing them reveals nothing.
+func environmentError(claimed, requested string) string {
+	fix := "the workflow's deploy job must declare `environment: production` (add it under the job in .github/workflows/*.yml)"
+	if claimed == "" {
+		return "the token carries no GitHub Actions environment; " + fix
+	}
+	return fmt.Sprintf("the token's environment is %q but the request asked for %q; %s", claimed, requested, fix)
 }
 
 func authorizedEnvironment(claimed, requested string) (string, bool) {

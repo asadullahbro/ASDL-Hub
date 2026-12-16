@@ -1,6 +1,9 @@
 package handlers
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestImageBelongsToRepo(t *testing.T) {
 	cases := []struct {
@@ -57,5 +60,16 @@ func TestNormalizeImage(t *testing.T) {
 				t.Fatalf("normalizeImage(%q) = %q, want %q", tc.input, got, tc.want)
 			}
 		})
+	}
+}
+
+func TestEnvironmentError_ExplainsTheFix(t *testing.T) {
+	none := environmentError("", "")
+	if !strings.Contains(none, "no GitHub Actions environment") || !strings.Contains(none, "environment: production") {
+		t.Errorf("message = %q", none)
+	}
+	mismatch := environmentError("staging", "production")
+	if !strings.Contains(mismatch, `"staging"`) || !strings.Contains(mismatch, `"production"`) || !strings.Contains(mismatch, "environment: production") {
+		t.Errorf("message = %q", mismatch)
 	}
 }

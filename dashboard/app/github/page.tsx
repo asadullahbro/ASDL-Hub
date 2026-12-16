@@ -277,8 +277,13 @@ export default function GitHubPage() {
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    # The Hub only accepts deploys that carry this GitHub Actions environment
+    environment: production
     steps:
       - uses: actions/checkout@v4
+
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
 
       - name: Log in to GHCR
         uses: docker/login-action@v3
@@ -287,13 +292,18 @@ jobs:
           username: \${{ github.actor }}
           password: \${{ secrets.GITHUB_TOKEN }}
 
+      - name: Image name
+        id: image
+        run: echo "name=ghcr.io/$(echo "\${{ github.repository }}" | tr '[:upper:]' '[:lower:]')" >> $GITHUB_OUTPUT
+
       - name: Build and push
         id: build
-        run: |
-          IMAGE=ghcr.io/\$(echo "\${{ github.repository }}" | tr '[:upper:]' '[:lower:]')
-          docker build -t $IMAGE:\${{ github.sha }} .
-          docker push $IMAGE:\${{ github.sha }}
-          echo "image=$IMAGE:\${{ github.sha }}" >> $GITHUB_OUTPUT
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          platforms: linux/amd64,linux/arm64
+          tags: \${{ steps.image.outputs.name }}:\${{ github.sha }}
 
       - name: Get OIDC token
         id: oidc
@@ -311,7 +321,7 @@ jobs:
             -H "Content-Type: application/json" \\
             -d '{
               "oidc_token": "\${{ steps.oidc.outputs.token }}",
-              "image":      "\${{ steps.build.outputs.image }}"
+              "image":      "\${{ steps.image.outputs.name }}:\${{ github.sha }}"
             }'`}
         </pre>
       </Card>
