@@ -1,6 +1,5 @@
 'use client';
 
-import { CompactList } from '@/components/ui/CompactList';
 import { useCallback, useEffect, useState } from 'react';
 import { formatDistanceToNow } from 'date-fns';
 import { Camera, Download, RefreshCw, RotateCcw, Trash2 } from 'lucide-react';
@@ -142,7 +141,6 @@ export default function SnapshotsPage() {
                 {pl.items.length === 0 ? (
                   <EmptyState>{pl.snapshots ? 'No snapshot yet. The first one is taken within a minute or two.' : 'No stored snapshots.'}</EmptyState>
                 ) : (
-                  <CompactList items={pl.items} className="pb-2">{visible => (
                   <div className="overflow-x-auto">
                     <table className="w-full text-sm">
                       <thead>
@@ -155,7 +153,7 @@ export default function SnapshotsPage() {
                         </tr>
                       </thead>
                       <tbody>
-                        {visible.map((s, i) => (
+                        {pl.items.map((s, i) => (
                           <tr key={s.id} className="border-b border-border last:border-0">
                             <td className={`${tdClass} tabular-nums`}>{s.generation}{i === 0 && <Badge tone="info" className="ml-2">newest</Badge>}</td>
                             <td className={tdClass} title={new Date(s.created_at).toLocaleString()}>{ago(s.created_at)}</td>
@@ -177,7 +175,6 @@ export default function SnapshotsPage() {
                       </tbody>
                     </table>
                   </div>
-                  )}</CompactList>
                 )}
                 {pl.items.length > 0 && (
                   <div className="px-4 py-2.5 text-[11px] text-text-muted border-t border-border">

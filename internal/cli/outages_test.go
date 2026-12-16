@@ -47,25 +47,3 @@ func TestCauseSummary(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 }
-
-func TestShownAndMoreHint(t *testing.T) {
-	e := &env{}
-	if got := e.shown(12); got != 5 {
-		t.Errorf("default shows the latest 5, got %d", got)
-	}
-	if got := e.shown(3); got != 3 {
-		t.Errorf("a short list is shown whole, got %d", got)
-	}
-	if got := (&env{limit: 8}).shown(12); got != 8 {
-		t.Errorf("-n 8 shows 8, got %d", got)
-	}
-	if got := (&env{all: true}).shown(12); got != 12 {
-		t.Errorf("--all shows everything, got %d", got)
-	}
-	if got := moreHint(5, 12); got != "showing latest 5 of 12; use --all" {
-		t.Errorf("hint = %q", got)
-	}
-	if moreHint(5, 5) != "" {
-		t.Error("no hint when nothing is hidden")
-	}
-}

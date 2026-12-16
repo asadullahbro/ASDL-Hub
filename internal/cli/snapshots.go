@@ -5,7 +5,6 @@ import (
 	"flag"
 	"fmt"
 	"net/url"
-	"sort"
 	"strconv"
 	"time"
 )
@@ -115,17 +114,11 @@ func (e *env) snapshots(c *client, app string) error {
 		}
 		w := e.table()
 		fmt.Fprintln(w, "  GEN\tTAKEN\tSIZE\tWHY")
-		items := append([]snapItem(nil), p.Items...)
-		sort.SliceStable(items, func(i, j int) bool { return items[i].Generation > items[j].Generation })
-		shown := e.shown(len(items))
-		for _, s := range items[:shown] {
+		for _, s := range p.Items {
 			fmt.Fprintf(w, "  %d\t%s\t%s\t%s\n", s.Generation, ago(s.CreatedAt), humanSize(s.SizeBytes), s.Trigger)
 		}
 		if err := w.Flush(); err != nil {
 			return err
-		}
-		if h := moreHint(shown, len(items)); h != "" {
-			fmt.Fprintln(e.out, "  "+h)
 		}
 	}
 	fmt.Fprintf(e.out, "The Hub keeps the newest %d per plugin, up to %d MB each.\n", l.Keep, l.MaxMB)

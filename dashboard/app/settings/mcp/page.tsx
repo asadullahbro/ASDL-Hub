@@ -1,6 +1,5 @@
 'use client';
 
-import { CompactList } from '@/components/ui/CompactList';
 import { useEffect, useState } from 'react';
 import { formatDistanceToNow } from 'date-fns';
 import { Card } from '@/components/ui/Card';
@@ -83,9 +82,8 @@ function MCPCard() {
           {tokens.length === 0 ? (
             <p className="text-sm text-text-secondary">No tokens yet.</p>
           ) : (
-            <CompactList items={tokens}>{visible => (
-<List>
-              {visible.map(t => {
+            <List>
+              {tokens.map(t => {
                 const st = stateOf(t);
                 return (
                   <Row key={t.id}>
@@ -106,7 +104,6 @@ function MCPCard() {
                 );
               })}
             </List>
-)}</CompactList>
           )}
 
           {created && (

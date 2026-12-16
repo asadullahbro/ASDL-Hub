@@ -760,43 +760,12 @@ func (e *env) maintenance(c *client, name string, on bool) error {
 	return nil
 }
 
-func (e *env) jobs(c *client) error {
+func (e *env) jobs(c *client, n int) error {
 	var res struct {
-		Data       []job `json:"data"`
-		Pagination struct {
-			Total int `json:"total"`
-		} `json:"pagination"`
+		Data []job `json:"data"`
 	}
-	want := e.limit
-	if want == 0 {
-		want = defaultShown
-	}
-	if e.all {
-		want = 1 << 30
-	}
-	// The Hub serves at most 100 a page, newest first.
-	size := want
-	if size > 100 {
-		size = 100
-	}
-	for page := 1; len(res.Data) < want; page++ {
-		var p struct {
-			Data       []job `json:"data"`
-			Pagination struct {
-				Total int `json:"total"`
-			} `json:"pagination"`
-		}
-		if err := c.do("GET", fmt.Sprintf("/jobs?page=%d&limit=%d", page, size), nil, &p); err != nil {
-			return err
-		}
-		res.Pagination = p.Pagination
-		res.Data = append(res.Data, p.Data...)
-		if len(p.Data) < size || len(res.Data) >= p.Pagination.Total {
-			break
-		}
-	}
-	if len(res.Data) > want {
-		res.Data = res.Data[:want]
+	if err := c.do("GET", fmt.Sprintf("/jobs?page=1&limit=%d", n), nil, &res); err != nil {
+		return err
 	}
 	if e.json {
 		return e.printJSON(res.Data)
@@ -812,13 +781,7 @@ func (e *env) jobs(c *client) error {
 		}
 		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", short(j.ID), j.Type, e.jobStatus(j.Status), orDash(names[j.NodeID]), ago(j.CreatedAt), took)
 	}
-	if err := w.Flush(); err != nil {
-		return err
-	}
-	if h := moreHint(len(res.Data), res.Pagination.Total); h != "" {
-		fmt.Fprintln(e.out, h)
-	}
-	return nil
+	return w.Flush()
 }
 
 func (e *env) jobStatus(s string) string {

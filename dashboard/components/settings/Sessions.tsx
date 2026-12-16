@@ -1,6 +1,5 @@
 'use client';
 
-import { CompactList } from '@/components/ui/CompactList';
 import { useEffect, useState } from 'react';
 import { formatDistanceToNow } from 'date-fns';
 import { LogOut, MonitorSmartphone, Terminal } from 'lucide-react';
@@ -74,9 +73,8 @@ export function Sessions() {
           No recorded sign-ins. Sign-ins from before this Hub version aren&apos;t listed; they end within a day.
         </p>
       ) : (
-        <CompactList items={sessions}>{visible => (
-<List>
-          {visible.map(s => {
+        <List>
+          {sessions.map(s => {
             const Icon = s.method === 'cli' ? Terminal : MonitorSmartphone;
             return (
               <Row key={s.id}>
@@ -105,7 +103,6 @@ export function Sessions() {
             );
           })}
         </List>
-)}</CompactList>
       )}
     </Card>
   );

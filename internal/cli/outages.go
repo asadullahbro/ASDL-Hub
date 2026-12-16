@@ -114,12 +114,9 @@ func (e *env) outages(c *client, name string) error {
 		fmt.Fprintf(e.out, "No outages recorded for %s.\n", n.Hostname)
 		return nil
 	}
-	all := append([]outageRow(nil), d.Outages...)
-	sort.SliceStable(all, func(i, j int) bool { return all[i].StartedAt.After(all[j].StartedAt) })
-	shown := e.shown(len(all))
 	w := e.table()
 	fmt.Fprintln(w, "STARTED\tLASTED\tLIKELY CAUSE\tWIFI\tPING")
-	for _, o := range all[:shown] {
+	for _, o := range d.Outages {
 		lasted := "ongoing, " + duration(time.Since(o.StartedAt))
 		if o.EndedAt != nil {
 			lasted = duration(time.Duration(o.Seconds) * time.Second)
@@ -135,9 +132,6 @@ func (e *env) outages(c *client, name string) error {
 	}
 	if err := w.Flush(); err != nil {
 		return err
-	}
-	if h := moreHint(shown, len(all)); h != "" {
-		fmt.Fprintln(e.out, h)
 	}
 	fmt.Fprintln(e.out)
 	if s := causeSummary(d.Outages); s != "" {

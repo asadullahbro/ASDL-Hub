@@ -37,8 +37,7 @@ Apps
                               move at once, as many side by side as the node allows
   rollback <app>              Put an app's previous version back
   restart <app>               Restart an app's container
-  snapshots <app> [--all] [-n count]
-                              Copies of an app's plugin data (e.g. Redis) kept on the Hub
+  snapshots <app>             Copies of an app's plugin data (e.g. Redis) kept on the Hub
   snapshot on <app> [plugin]  Keep that data on the node and send copies to the Hub
                               [--minutes 5]; it then survives a node failing or a move
   snapshot off <app> [plugin] Stop sending copies [--delete removes the stored ones]
@@ -47,8 +46,7 @@ Apps
   logs <app> [-n lines] [-f]  An app's recent logs; -f keeps following (up to 10 min)
 
 Nodes
-  outages <node> [--all] [-n count]
-                              A node's latest 5 outages (--all: every one), their likely cause, and when they happen
+  outages <node>              A node's outages, their likely cause, and when they happen
   maintenance <node> on|off   Move apps off a node before working on it, or end that
   node set <node> parallel-jobs=N|auto
                               How many jobs (deploys, failovers) the node runs at once:
@@ -62,7 +60,7 @@ Claude access (MCP)
   mcp token list|revoke <name>
 
 Jobs and alerts
-  jobs [--all] [-n count]     The latest 5 jobs (-n: more, --all: every one)
+  jobs [-n count]             Recent jobs
   job <id>                    A job's status and output
   notify                      Notification channels
   notify test <channel>       Send a test notification
@@ -98,9 +96,6 @@ type env struct {
 	color   bool
 	// yes answers every "are you sure?" with yes (--yes or -y), for scripts.
 	yes bool
-	// limit is how many of a long history to list (0: the latest defaultShown); all lists everything (--all).
-	limit int
-	all   bool
 }
 
 // IsCommand reports whether args ask for a CLI command rather than the server.
@@ -228,11 +223,10 @@ func (e *env) run(cmd string, args []string) error {
 		}
 		return e.rollback(c, args[0])
 	case "snapshots":
-		pos, err := e.listFlags("snapshots", args, 1, "an app name")
-		if err != nil {
+		if err := needArgs(args, 1, "an app name"); err != nil {
 			return err
 		}
-		return e.snapshots(c, pos[0])
+		return e.snapshots(c, args[0])
 	case "snapshot":
 		return e.snapshotCommand(c, args)
 	case "restart":
@@ -267,21 +261,22 @@ func (e *env) run(cmd string, args []string) error {
 		}
 		return e.removeNode(c, name, yes)
 	case "outages":
-		pos, err := e.listFlags("outages", args, 1, "asdl-hub outages <node> [--all] [-n count]")
-		if err != nil {
-			return err
+		if len(args) < 1 {
+			return usageError{"expected asdl-hub outages <node>"}
 		}
-		return e.outages(c, pos[0])
+		return e.outages(c, args[0])
 	case "maintenance":
 		if len(args) < 2 || (args[1] != "on" && args[1] != "off") {
 			return usageError{"expected asdl-hub maintenance <node> on|off"}
 		}
 		return e.maintenance(c, args[0], args[1] == "on")
 	case "jobs":
-		if _, err := e.listFlags("jobs", args, 0, ""); err != nil {
+		fs := flag.NewFlagSet("jobs", flag.ContinueOnError)
+		n := fs.Int("n", 15, "count")
+		if _, err := parseWithPositional(fs, args, 0, ""); err != nil {
 			return err
 		}
-		return e.jobs(c)
+		return e.jobs(c, *n)
 	case "job":
 		if err := needArgs(args, 1, "a job ID"); err != nil {
 			return err
@@ -322,45 +317,6 @@ func parseWithPositional(fs *flag.FlagSet, args []string, want int, what string)
 		return nil, usageError{"expected " + what}
 	}
 	return pos, nil
-}
-
-// defaultShown is how many entries of a long history the CLI lists unless asked for more.
-const defaultShown = 5
-
-// listFlags reads --all and -n count for the commands that list a history, and returns the positional arguments.
-func (e *env) listFlags(name string, args []string, want int, what string) ([]string, error) {
-	fs := flag.NewFlagSet(name, flag.ContinueOnError)
-	n := fs.Int("n", 0, "how many to show")
-	all := fs.Bool("all", false, "show everything")
-	pos, err := parseWithPositional(fs, args, want, what)
-	if err != nil {
-		return nil, err
-	}
-	if *n < 0 {
-		return nil, usageError{"-n must be a positive number"}
-	}
-	e.limit, e.all = *n, *all
-	return pos, nil
-}
-
-// shown is how many of total entries to list.
-func (e *env) shown(total int) int {
-	n := e.limit
-	if n == 0 {
-		n = defaultShown
-	}
-	if e.all || n > total {
-		return total
-	}
-	return n
-}
-
-// moreHint tells the reader a list was cut short, or "" when nothing was left out.
-func moreHint(shown, total int) string {
-	if shown >= total {
-		return ""
-	}
-	return fmt.Sprintf("showing latest %d of %d; use --all", shown, total)
 }
 
 func (e *env) table() *table {
