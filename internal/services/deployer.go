@@ -13,6 +13,10 @@ import (
 	"github.com/asdl/hub/internal/models"
 )
 
+// AllowEmulationEnv is the job environment variable that lets the agent run an image built for another
+// architecture under QEMU.
+const AllowEmulationEnv = "ASDL_ALLOW_EMULATION"
+
 // firstAutoPort is where the hub starts assigning node ports to projects.
 const firstAutoPort = 20000
 
@@ -88,6 +92,9 @@ func (d *Deployer) dispatch(project *models.Project, node *models.Node, image st
 	}
 	command, projectEnv := BuildDeployCommand(spec)
 	env = append(env, projectEnv...)
+	if project.Emulate {
+		env = append(env, AllowEmulationEnv+"=true") // the agent may run an other-arch image under QEMU
+	}
 
 	now := time.Now()
 	job := &models.Job{

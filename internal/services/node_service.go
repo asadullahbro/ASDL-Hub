@@ -144,6 +144,7 @@ func (s *NodeService) Heartbeat(c *gin.Context) {
 		WiFiSignal  int     `json:"wifi_signal"`
 		// Sent by agents from 2026-09-27 on; nil from older ones.
 		AgentVersion string                 `json:"agent_version"`
+		Architecture string                 `json:"architecture"`
 		Containers   []models.NodeContainer `json:"containers"`
 	}
 
@@ -165,6 +166,9 @@ func (s *NodeService) Heartbeat(c *gin.Context) {
 	}
 	node.Online = true
 	node.LastHeartbeat = time.Now()
+	if a := models.NormalizeArch(req.Architecture); a != "" {
+		node.Architecture = a
+	}
 	node.Uptime = req.Uptime
 	node.MemoryUsed = req.MemoryUsed
 	node.DiskUsed = req.DiskUsed

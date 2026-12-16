@@ -85,13 +85,16 @@ func TestDeploy_PayloadAllowsEmulationOnlyWhenOn(t *testing.T) {
 	var arm models.Node
 	db.First(&arm, "id = ?", "arm")
 	job, _, err := NewDeployer(db).Dispatch(&p, &arm, p.Image, DeployMeta{Trigger: TriggerManual})
-	if err != nil || job.Payload != nil {
-		t.Fatalf("emulate off: job payload %+v, err %v", job.Payload, err)
+	if err != nil || job.Payload != nil || strings.Contains(strings.Join(job.Environment, "\n"), AllowEmulationEnv) {
+		t.Fatalf("emulate off: job payload %+v env %v, err %v", job.Payload, job.Environment, err)
 	}
 	p.Emulate = true
 	job, _, _ = NewDeployer(db).Dispatch(&p, &arm, p.Image, DeployMeta{Trigger: TriggerManual})
 	if job.Payload == nil || !job.Payload.AllowEmulation {
 		t.Errorf("emulate on: payload %+v, want allow_emulation", job.Payload)
+	}
+	if !strings.Contains(strings.Join(job.Environment, "\n"), "ASDL_ALLOW_EMULATION=true") {
+		t.Errorf("emulate on: env %v, want ASDL_ALLOW_EMULATION=true", job.Environment)
 	}
 }
 
@@ -197,5 +200,32 @@ func TestMove_RefusedToIncompatibleNodeUnlessEmulating(t *testing.T) {
 	setPlatforms(db, true, "linux/amd64")
 	if code, body := move(); code != http.StatusAccepted {
 		t.Fatalf("move with emulation: %d %s", code, body)
+	}
+}
+
+// Failover and moves go through the same dispatch, so an emulating app carries the variable there too.
+func TestFailover_PassesAllowEmulationWhenOn(t *testing.T) {
+	hs, _, db := archEnv(t)
+	setPlatforms(db, true, "linux/amd64")
+	p := loadProject(db)
+	hs.handleUnhealthyProject(&p)
+	var job models.Job
+	if err := db.First(&job, "type = ?", models.JobTypeDeploy).Error; err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(strings.Join(job.Environment, "\n"), "ASDL_ALLOW_EMULATION=true") {
+		t.Errorf("failover env %v lacks ASDL_ALLOW_EMULATION=true", job.Environment)
+	}
+}
+
+func TestHeartbeat_RecordsArchitecture(t *testing.T) {
+	_, _, db := archEnv(t)
+	c, w := newTestContext(http.MethodPost, "/nodes/self/heartbeat", `{"architecture":"aarch64"}`)
+	c.Set("vpn_ip", "10.0.0.4")
+	NewNodeService(db).Heartbeat(c)
+	var n models.Node
+	db.First(&n, "id = ?", "x86")
+	if w.Code != http.StatusOK || n.Architecture != "arm64" {
+		t.Errorf("heartbeat %d, architecture %q, want arm64", w.Code, n.Architecture)
 	}
 }
