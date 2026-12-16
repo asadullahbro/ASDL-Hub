@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/Button';
 import { Badge, StatusBadge } from '@/components/ui/Badge';
 import { Card, EmptyState } from '@/components/ui/Card';
 import { Field, inputClass } from '@/components/ui/Modal';
+import { CompactList } from '@/components/ui/CompactList';
 
 const hubUrl = typeof window !== 'undefined' && !window.location.hostname.includes('localhost')
   ? window.location.origin
@@ -237,7 +238,7 @@ export default function GitHubPage() {
           <EmptyState>No deploys yet. They appear here after your workflow runs.</EmptyState>
         ) : (
           <div className="divide-y divide-border">
-            {history.map(d => (
+            <CompactList items={history} className="px-5 pb-3">{visible => visible.map(d => (
               <div key={d.id} className="flex items-start justify-between gap-4 px-5 py-3">
                 <div className="min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
@@ -255,7 +256,7 @@ export default function GitHubPage() {
                 </div>
                 <div className="flex-shrink-0 text-xs text-text-secondary">{timeAgo(d.created_at)}</div>
               </div>
-            ))}
+            ))}</CompactList>
           </div>
         )}
       </Card>
