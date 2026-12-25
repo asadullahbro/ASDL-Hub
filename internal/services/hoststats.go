@@ -7,7 +7,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/asdl/hub/internal/models"
@@ -161,11 +160,7 @@ func CollectHostStats() HostStats {
 			h.UptimeSecs = int64(s)
 		}
 	}
-	var st syscall.Statfs_t
-	if syscall.Statfs("/", &st) == nil {
-		h.DiskTotal = int64(st.Blocks) * int64(st.Bsize)
-		h.DiskUsed = h.DiskTotal - int64(st.Bavail)*int64(st.Bsize)
-	}
+	h.DiskTotal, h.DiskUsed = diskUsage("/")
 	h.Resources = models.NodeResources{
 		SwapTotal:   swapTotal,
 		SwapUsed:    swapTotal - swapFree,
