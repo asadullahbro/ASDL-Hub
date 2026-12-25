@@ -156,7 +156,9 @@ For the command line, run: asdl-hub help
 
 	// Node service — manages node registration, heartbeats, and offline detection
 	nodeService := services.NewNodeService(database)
+	adviceService := services.NewAdviceService(database)
 	nodeService.StartOfflineSweeper()
+	adviceService.StartWatcher()
 	nodeService.StartHeartbeatTrimmer()
 	nodeOps := services.NewNodeOpsService(database, deployer)
 
@@ -531,6 +533,8 @@ For the command line, run: asdl-hub help
 		{
 			viewer.GET("/nodes", nodeService.List)
 			viewer.GET("/nodes/uptime", nodeService.Uptime)
+			viewer.GET("/advice", adviceService.List)
+			viewer.GET("/system", adviceService.Hub)
 			viewer.GET("/nodes/:id/details", nodeService.GetNodeDetails)
 			viewer.GET("/nodes/:id/samples", nodeService.Samples)
 			viewer.GET("/nodes/:id", nodeService.Get)

@@ -28,6 +28,7 @@ import { TerminalModal } from '@/components/terminal/TerminalModal';
 import { NodeApps } from '@/components/nodes/NodeApps';
 import { NodeConnection } from '@/components/nodes/NodeConnection';
 import { NodeOutages } from '@/components/nodes/NodeOutages';
+import { NodeAdvice } from '@/components/nodes/NodeAdvice';
 import { NodeMetrics } from '@/components/nodes/NodeMetrics';
 import { NodeMaintenance } from '@/components/nodes/NodeMaintenance';
 import { NodeParallelJobs } from '@/components/nodes/NodeParallelJobs';
@@ -272,6 +273,7 @@ export default function NodeDetailPage() {
 
       <NodeParallelJobs node={node} canEdit={canEdit} onChange={loadAll} />
       <NodeConnection nodeId={node.id} />
+      <NodeAdvice nodeId={node.id} />
       <NodeOutages nodeId={node.id} />
       <NodeMetrics nodeId={node.id} />
 

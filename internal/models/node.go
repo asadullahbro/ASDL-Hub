@@ -52,6 +52,8 @@ type Node struct {
 	AgentStartedAt *time.Time `json:"agent_started_at,omitempty"`
 	// GoingAwayAt is when the node's agent last said it was stopping on purpose; cleared when it is back.
 	GoingAwayAt *time.Time `json:"going_away_at,omitempty"`
+	// Resources is the node's swap, memory/disk pressure and biggest programs, as its agent last reported them.
+	Resources *NodeResources `gorm:"serializer:json" json:"resources,omitempty"`
 }
 
 // ParallelJobsCapability is what an agent reports when it can run several jobs at once.

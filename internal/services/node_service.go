@@ -146,6 +146,8 @@ func (s *NodeService) Heartbeat(c *gin.Context) {
 		AgentVersion string                 `json:"agent_version"`
 		Architecture string                 `json:"architecture"`
 		Containers   []models.NodeContainer `json:"containers"`
+		// Sent by agents from v2026.12 on.
+		Resources *models.NodeResources `json:"resources"`
 	}
 
 	if err := c.BindJSON(&req); err != nil {
@@ -182,6 +184,10 @@ func (s *NodeService) Heartbeat(c *gin.Context) {
 	}
 	if req.Containers != nil {
 		node.Containers = req.Containers
+	}
+	if req.Resources != nil {
+		req.Resources.At = time.Now()
+		node.Resources = req.Resources
 	}
 
 	// Recalculate health score

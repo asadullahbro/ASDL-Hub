@@ -10,6 +10,7 @@ import {
   Project,
   NodeDetail,
   NodesUptime,
+  AdviceReport,
   NodeSamples,
   NodeBalance,
   PlacementState,
@@ -321,6 +322,10 @@ export const api = {
   // Availability of every node, and one node's outage history (Hubs from v0.17.0)
   getNodesUptime: (): Promise<NodesUptime> =>
     request<NodesUptime>('/nodes/uptime'),
+
+  // What each machine, the Hub server included, should be told about its resources.
+  getAdvice: (): Promise<AdviceReport> =>
+    request<AdviceReport>('/advice'),
 
   getNodeOutages: (id: string): Promise<NodeDetail> =>
     request<NodeDetail>(`/nodes/${id}/details`),

@@ -591,3 +591,53 @@ export interface PlacementState {
   mode: 'default' | 'balanced';
   nodes: NodeBalance[];
 }
+
+export interface ProcessUse {
+  name: string;
+  count: number;
+  rss: number; // bytes
+  swap: number; // bytes
+}
+
+export interface NodeResources {
+  swap_total: number;
+  swap_used: number;
+  mem_pressure: number; // % of the last 10 s tasks waited for memory; -1 unknown
+  io_pressure: number; // % of the last 10 s tasks waited for disk; -1 unknown
+  top_procs: ProcessUse[];
+  at: string;
+}
+
+export interface AdviceItem {
+  severity: 'critical' | 'warn' | 'info';
+  code: string;
+  title: string;
+  detail: string;
+  action?: string;
+}
+
+export interface MachineAdvice {
+  node_id?: string; // absent for the Hub server
+  name: string;
+  online: boolean;
+  advice: AdviceItem[];
+  resources?: NodeResources;
+}
+
+export interface HubServerStats {
+  hostname: string;
+  cpu_cores: number;
+  memory_total: number;
+  memory_used: number;
+  disk_total: number;
+  disk_used: number;
+  load_1: number;
+  uptime: number;
+  resources: NodeResources;
+}
+
+export interface AdviceReport {
+  generated_at: string;
+  hub: { stats: HubServerStats; advice: AdviceItem[] };
+  nodes: MachineAdvice[];
+}

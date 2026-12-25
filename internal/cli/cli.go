@@ -22,6 +22,7 @@ Overview
   status                      Hub version, nodes, apps and today's jobs
   doctor                      Check everything and say what to fix
   nodes                       Nodes with their state, agent and resources
+  advice                      Resource advice for the Hub server and every node (swap, disk stalls, leaks, room)
   apps                        Apps (projects): where they run and their health
   app <app>                   One app in detail, with its plugins
 
@@ -183,6 +184,8 @@ func (e *env) run(cmd string, args []string) error {
 		return e.status(c)
 	case "nodes":
 		return e.nodes(c)
+	case "advice":
+		return e.advice(c)
 	case "apps", "projects":
 		return e.apps(c)
 	case "app", "project":
