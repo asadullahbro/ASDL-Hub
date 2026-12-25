@@ -1,6 +1,7 @@
 package services
 
 import (
+	"os"
 	"testing"
 	"time"
 
@@ -129,5 +130,33 @@ func TestAdviceWatch_AnnouncesOnlyPersistentProblemsOnce(t *testing.T) {
 	w.observe(map[string]Advice{})
 	if got := w.observe(spike); len(got) != 0 {
 		t.Fatalf("a spike that cleared in between restarts the count: %v", got)
+	}
+}
+
+func TestTopProcesses_UsesPrivateMemoryNotSharedPages(t *testing.T) {
+	dir := t.TempDir()
+	write := func(pid, status string) {
+		if err := os.MkdirAll(dir+"/"+pid, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(dir+"/"+pid+"/status", []byte(status), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Two browser processes each map 1 GB of the same shared pages but own 100 MB each.
+	write("10", "Name:\tchrome\nVmRSS:\t1048576 kB\nRssAnon:\t102400 kB\nVmSwap:\t0 kB\n")
+	write("11", "Name:\tchrome\nVmRSS:\t1048576 kB\nRssAnon:\t102400 kB\nVmSwap:\t0 kB\n")
+	write("12", "Name:\told\nVmRSS:\t204800 kB\nVmSwap:\t0 kB\n") // no RssAnon: falls back to VmRSS
+	got := topProcesses(dir, 5)
+	if len(got) != 2 || got[0].Name != "old" && got[0].Name != "chrome" {
+		t.Fatalf("unexpected: %+v", got)
+	}
+	for _, p := range got {
+		if p.Name == "chrome" && p.RSS != 2*102400*1024 {
+			t.Errorf("chrome should count private memory only (200 MB), got %d", p.RSS)
+		}
+		if p.Name == "old" && p.RSS != 204800*1024 {
+			t.Errorf("fallback to VmRSS, got %d", p.RSS)
+		}
 	}
 }
