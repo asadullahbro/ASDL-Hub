@@ -5,6 +5,7 @@ import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { HubVersion } from '@/components/settings/HubVersion';
 import { StatusPageSetting } from '@/components/settings/StatusPage';
+import { HubServerCard } from '@/components/nodes/NodeAdvice';
 import { AdminOnly, failed, useSettingsToast } from '@/components/settings/common';
 import { api } from '@/lib/api';
 
@@ -27,6 +28,7 @@ export default function SystemSettings() {
   return (
     <AdminOnly>
       <HubVersion />
+      <HubServerCard />
       <StatusPageSetting />
       <Card
         title="Nginx"

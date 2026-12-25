@@ -21,7 +21,7 @@ const hub: Item[] = [
   { href: '/settings/tokens', name: 'API tokens', icon: KeyRound, blurb: 'Long-lived tokens for scripts, CI and integrations.' },
   { href: '/settings/mcp', name: 'MCP', icon: Bot, blurb: 'Tokens for AI assistants to use the Hub, with the access you choose.' },
   { href: '/settings/nodes', name: 'Nodes', icon: Server, blurb: 'Adding nodes, the master node and agent updates.' },
-  { href: '/settings/system', name: 'System', icon: SlidersHorizontal, blurb: 'Hub updates, the status page and the Nginx routes.' },
+  { href: '/settings/system', name: 'System', icon: SlidersHorizontal, blurb: 'Hub updates, the Hub server\'s resources, the status page and the Nginx routes.' },
 ];
 
 function NavGroup({ label, items, pathname }: { label: string; items: Item[]; pathname: string }) {

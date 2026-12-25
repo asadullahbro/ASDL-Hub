@@ -1,6 +1,5 @@
 'use client';
 
-import { HubServerCard } from '@/components/nodes/NodeAdvice';
 import { useEffect, useState } from 'react';
 import { api } from '@/lib/api';
 import { Node, NodeUptime } from '@/types';
@@ -93,8 +92,6 @@ export default function NodesPage() {
           </>
         }
       />
-
-      <HubServerCard />
 
       {nodes.length === 0 ? (
         <EmptyState>No nodes yet. Add one with the installer command from the docs.</EmptyState>
