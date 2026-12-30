@@ -8,11 +8,12 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/asdl/hub/internal/models"
+	"github.com/asdl/hub/internal/testutil"
 )
 
 func updateProject(t *testing.T, svc *ProjectService, body string) {
 	t.Helper()
-	c, w := newTestContext(http.MethodPut, "/projects/p1", body)
+	c, w := testutil.NewContext(http.MethodPut, "/projects/p1", body)
 	c.Params = gin.Params{{Key: "id", Value: "p1"}}
 	svc.UpdateProject(c)
 	if w.Code != http.StatusOK {
@@ -63,7 +64,7 @@ func TestCreateProject_DeploysInsteadOfClaimingRunning(t *testing.T) {
 	_, _, db := newFailoverEnv(t)
 	svc := NewProjectService(db, NewDeployer(db))
 
-	c, w := newTestContext(http.MethodPost, "/projects", `{"name":"whoami","node_id":"good","image":"traefik/whoami:v1.10"}`)
+	c, w := testutil.NewContext(http.MethodPost, "/projects", `{"name":"whoami","node_id":"good","image":"traefik/whoami:v1.10"}`)
 	svc.CreateProject(c)
 	if w.Code != http.StatusCreated {
 		t.Fatalf("create: %d %s", w.Code, w.Body.String())
@@ -94,7 +95,7 @@ func TestDeleteProject_RemovesContainerAndCancelsPendingDeploys(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	c, w := newTestContext(http.MethodDelete, "/projects/p1", "")
+	c, w := testutil.NewContext(http.MethodDelete, "/projects/p1", "")
 	c.Params = gin.Params{{Key: "id", Value: "p1"}}
 	svc.DeleteProject(c)
 	if w.Code != http.StatusOK {
@@ -124,7 +125,7 @@ func TestCreateProject_LinkedToRepoWaitsOnItsNodeForCI(t *testing.T) {
 	_, _, db := newFailoverEnv(t)
 	svc := NewProjectService(db, NewDeployer(db))
 
-	c, w := newTestContext(http.MethodPost, "/projects", `{"name":"bot","node_id":"ok","repository":"o/bot"}`)
+	c, w := testutil.NewContext(http.MethodPost, "/projects", `{"name":"bot","node_id":"ok","repository":"o/bot"}`)
 	svc.CreateProject(c)
 	if w.Code != http.StatusCreated {
 		t.Fatalf("create: %d %s", w.Code, w.Body.String())
@@ -140,12 +141,12 @@ func TestCreateProject_LinkedToRepoWaitsOnItsNodeForCI(t *testing.T) {
 		t.Errorf("nothing to deploy yet, got %d jobs", jobs)
 	}
 
-	c, w = newTestContext(http.MethodPost, "/projects", `{"name":"bot2","node_id":"ok","repository":"o/bot"}`)
+	c, w = testutil.NewContext(http.MethodPost, "/projects", `{"name":"bot2","node_id":"ok","repository":"o/bot"}`)
 	svc.CreateProject(c)
 	if w.Code != http.StatusConflict {
 		t.Errorf("a repo can only belong to one project: %d", w.Code)
 	}
-	c, w = newTestContext(http.MethodPost, "/projects", `{"name":"bot3","node_id":"ok","repository":"not a repo"}`)
+	c, w = testutil.NewContext(http.MethodPost, "/projects", `{"name":"bot3","node_id":"ok","repository":"not a repo"}`)
 	svc.CreateProject(c)
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("invalid repository: %d", w.Code)
@@ -156,7 +157,7 @@ func TestRoutePath_ValidatedAndUniquePerDomain(t *testing.T) {
 	_, _, db := newFailoverEnv(t)
 	svc := NewProjectService(db, NewDeployer(db))
 	create := func(body string) int {
-		c, w := newTestContext(http.MethodPost, "/projects", body)
+		c, w := testutil.NewContext(http.MethodPost, "/projects", body)
 		svc.CreateProject(c)
 		return w.Code
 	}

@@ -12,6 +12,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/asdl/hub/internal/models"
+	"github.com/asdl/hub/internal/testutil"
 )
 
 // moveEnv is a project p1 on node "good" with two plugins that keep snapshots (redis and a custom "kv"), a
@@ -72,7 +73,7 @@ func (e *moveEnv) report(jobID, status string) {
 	if err := e.db.First(&job, "id = ?", jobID).Error; err != nil {
 		e.t.Fatal(err)
 	}
-	c, w := newTestContext(http.MethodPost, "/jobs/"+jobID+"/complete", `{"status":"`+status+`","logs":"x"}`)
+	c, w := testutil.NewContext(http.MethodPost, "/jobs/"+jobID+"/complete", `{"status":"`+status+`","logs":"x"}`)
 	c.Params = gin.Params{{Key: "id", Value: jobID}}
 	c.Set("vpn_ip", nodeIPs[job.NodeID])
 	e.js.Complete(c)

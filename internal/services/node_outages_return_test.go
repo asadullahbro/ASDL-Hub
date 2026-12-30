@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/asdl/hub/internal/models"
+	"github.com/asdl/hub/internal/testutil"
 )
 
 func outageFor(t *testing.T, svc *NodeService, nodeID string) models.NodeOutage {
@@ -24,7 +25,7 @@ func TestOutage_EndsWhenTheNodeRegistersAgain(t *testing.T) {
 	db.Create(&models.Node{ID: "pc", Hostname: "pc", VPNIP: "10.100.0.3", Online: false, LastHeartbeat: gone})
 	db.Create(&models.NodeOutage{NodeID: "pc", StartedAt: gone})
 
-	c, w := newTestContext(http.MethodPost, "/nodes", `{"hostname":"pc","os":"linux","cpu":4}`)
+	c, w := testutil.NewContext(http.MethodPost, "/nodes", `{"hostname":"pc","os":"linux","cpu":4}`)
 	c.Set("vpn_ip", "10.100.0.3")
 	svc.Register(c)
 	if w.Code != http.StatusOK {

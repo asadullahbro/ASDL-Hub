@@ -24,7 +24,8 @@ func newFailoverEnv(t *testing.T) (*HealthService, *JobService, *gorm.DB) {
 		Status: "running", AutoPort: true, Ports: []string{"20000:8000"},
 		EnvVars: models.SecretEnvVars{{Key: "DB_PASSWORD", Value: "hunter2"}}})
 	// NginxService with a missing routes dir is a no-op.
-	nginx := &NginxService{db: db, routesDir: t.TempDir() + "/missing", certs: map[string]bool{}, certFailed: map[string]time.Time{}}
+	t.Setenv("NGINX_ROUTES_DIR", t.TempDir()+"/missing")
+	nginx := NewNginxService(db)
 	return NewHealthService(db, nil, nginx, NewDeployer(db)), NewJobService(db), db
 }
 
@@ -81,7 +82,7 @@ func TestFailover_CompletionMovesProjectRecordsPortAndCleansUp(t *testing.T) {
 	var job models.Job
 	db.First(&job, "type = ?", models.JobTypeDeploy)
 
-	c, w := newTestContext(http.MethodPost, "/jobs/x/complete",
+	c, w := testutil.NewContext(http.MethodPost, "/jobs/x/complete",
 		`{"status":"completed","logs":"...\nASDL_PORT_MAPPING=20000:8000\n"}`)
 	c.Params = gin.Params{{Key: "id", Value: job.ID}}
 	c.Set("vpn_ip", "10.0.0.3")

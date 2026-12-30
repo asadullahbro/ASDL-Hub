@@ -2,12 +2,14 @@ package services
 
 import (
 	"encoding/json"
-	"github.com/gin-gonic/gin"
 	"net/http"
 	"testing"
 	"time"
 
+	"github.com/gin-gonic/gin"
+
 	"github.com/asdl/hub/internal/models"
+	"github.com/asdl/hub/internal/testutil"
 )
 
 func at(t time.Time) *time.Time { return &t }
@@ -85,7 +87,7 @@ func TestUptimeEndpointAndDetails(t *testing.T) {
 	db.Create(&models.Node{ID: "n1", Hostname: "laptop", VPNIP: "10.100.0.2", Online: false, LastHeartbeat: now.Add(-time.Hour), CreatedAt: now.Add(-time.Hour * 100)})
 	db.Create(&models.NodeOutage{NodeID: "n1", StartedAt: now.Add(-time.Hour)})
 
-	c, w := newTestContext(http.MethodGet, "/nodes/uptime", "")
+	c, w := testutil.NewContext(http.MethodGet, "/nodes/uptime", "")
 	svc.Uptime(c)
 	var list struct {
 		TrackedSince time.Time    `json:"tracked_since"`
@@ -98,7 +100,7 @@ func TestUptimeEndpointAndDetails(t *testing.T) {
 		t.Fatalf("the open outage should show: %+v", list)
 	}
 
-	c2, w2 := newTestContext(http.MethodGet, "/nodes/n1/details", "")
+	c2, w2 := testutil.NewContext(http.MethodGet, "/nodes/n1/details", "")
 	c2.Params = append(c2.Params, gin.Param{Key: "id", Value: "n1"})
 	svc.GetNodeDetails(c2)
 	var details map[string]json.RawMessage

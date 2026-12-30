@@ -10,6 +10,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/asdl/hub/internal/models"
+	"github.com/asdl/hub/internal/testutil"
 )
 
 const gib = int64(1) << 30
@@ -158,7 +159,7 @@ func TestJobComplete_RepeatIsIgnored(t *testing.T) {
 	db.Create(&models.Node{ID: "n1", Hostname: "mac-mini", VPNIP: "10.100.0.2"})
 	db.Create(&models.Job{ID: "j1", NodeID: "n1", Type: models.JobTypeCommand, Status: models.JobStatusRunning})
 	complete := func(body string) string {
-		c, w := newTestContext(http.MethodPost, "/jobs/j1/complete", body)
+		c, w := testutil.NewContext(http.MethodPost, "/jobs/j1/complete", body)
 		c.Params = gin.Params{{Key: "id", Value: "j1"}}
 		c.Set("vpn_ip", "10.100.0.2")
 		svc.Complete(c)
@@ -172,26 +173,5 @@ func TestJobComplete_RepeatIsIgnored(t *testing.T) {
 	db.First(&j, "id = ?", "j1")
 	if j.Logs != "first" {
 		t.Errorf("the repeat overwrote the job: logs %q", j.Logs)
-	}
-}
-
-func TestUpdate_WaitsForJobsThenUpgrades(t *testing.T) {
-	inFlight := 2
-	defer func(f func() bool) { canSelfUpdate = f }(canSelfUpdate)
-	canSelfUpdate = func() bool { return true }
-	s := NewUpdateService("v1.0.0")
-	s.latest = "v1.1.0"
-	s.SetInFlightJobs(func() int { return inFlight })
-
-	c, w := newTestContext(http.MethodPost, "/system/update", "")
-	s.Update(c)
-	if w.Code != http.StatusAccepted || !strings.Contains(w.Body.String(), `"waiting_for_jobs":2`) {
-		t.Fatalf("update with jobs running answered %d %s, want 202 waiting for 2", w.Code, w.Body.String())
-	}
-	s.mu.RLock()
-	waiting := s.waitingFor
-	s.mu.RUnlock()
-	if waiting != 2 {
-		t.Errorf("waitingFor = %d, want 2", waiting)
 	}
 }

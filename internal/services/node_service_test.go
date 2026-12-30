@@ -19,7 +19,7 @@ func newNodeTestService(t *testing.T) (*NodeService, *gorm.DB) {
 func TestNodeRegister_CreatesNewNode(t *testing.T) {
 	svc, db := newNodeTestService(t)
 
-	c, w := newTestContext(http.MethodPost, "/nodes", `{"hostname":"mac-mini","os":"darwin","cpu":8}`)
+	c, w := testutil.NewContext(http.MethodPost, "/nodes", `{"hostname":"mac-mini","os":"darwin","cpu":8}`)
 	c.Set("vpn_ip", "10.100.0.2")
 	svc.Register(c)
 
@@ -41,7 +41,7 @@ func TestNodeRegister_ReRegisterUpdatesExistingNodeByVPNIP(t *testing.T) {
 	svc, db := newNodeTestService(t)
 	db.Create(&models.Node{ID: "n1", Hostname: "old-name", VPNIP: "10.100.0.2", Online: false})
 
-	c, w := newTestContext(http.MethodPost, "/nodes", `{"hostname":"new-name","os":"linux"}`)
+	c, w := testutil.NewContext(http.MethodPost, "/nodes", `{"hostname":"new-name","os":"linux"}`)
 	c.Set("vpn_ip", "10.100.0.2")
 	svc.Register(c)
 
@@ -63,7 +63,7 @@ func TestNodeRegister_RejectsMissingVPNIP(t *testing.T) {
 	svc, _ := newNodeTestService(t)
 
 	gin.SetMode(gin.TestMode)
-	c, w := newTestContext(http.MethodPost, "/nodes", `{"hostname":"mac-mini"}`)
+	c, w := testutil.NewContext(http.MethodPost, "/nodes", `{"hostname":"mac-mini"}`)
 	// No vpn_ip in context and ClientIP() is empty for a bare httptest request
 	// with no RemoteAddr set — Register must reject rather than silently
 	// registering a node with no identity.
@@ -79,7 +79,7 @@ func TestNodeHeartbeat_MarksNodeOnlineAndUpdatesMetrics(t *testing.T) {
 	svc, db := newNodeTestService(t)
 	db.Create(&models.Node{ID: "n1", Hostname: "mac-mini", VPNIP: "10.100.0.2", Online: false})
 
-	c, w := newTestContext(http.MethodPost, "/nodes/n1/heartbeat", `{"cpu_percent":12.5,"uptime":100}`)
+	c, w := testutil.NewContext(http.MethodPost, "/nodes/n1/heartbeat", `{"cpu_percent":12.5,"uptime":100}`)
 	c.Params = gin.Params{{Key: "id", Value: "n1"}}
 	c.Set("vpn_ip", "10.100.0.2")
 	svc.Heartbeat(c)
@@ -101,7 +101,7 @@ func TestNodeHeartbeat_MarksNodeOnlineAndUpdatesMetrics(t *testing.T) {
 func TestNodeHeartbeat_UnknownNodeNotFound(t *testing.T) {
 	svc, _ := newNodeTestService(t)
 
-	c, w := newTestContext(http.MethodPost, "/nodes/ghost/heartbeat", `{}`)
+	c, w := testutil.NewContext(http.MethodPost, "/nodes/ghost/heartbeat", `{}`)
 	c.Params = gin.Params{{Key: "id", Value: "ghost"}}
 	c.Set("vpn_ip", "10.100.0.99")
 	svc.Heartbeat(c)

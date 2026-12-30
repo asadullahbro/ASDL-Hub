@@ -6,11 +6,11 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/gin-gonic/gin"
 
 	"github.com/asdl/hub/internal/models"
+	"github.com/asdl/hub/internal/testutil"
 )
 
 func TestBuiltinPluginsAreValid(t *testing.T) {
@@ -131,7 +131,7 @@ func TestAttachPlugin_GeneratesSecretsAndRedeploys(t *testing.T) {
 	redeployed := 0
 	svc := NewPluginService(db, func(*models.Project) error { redeployed++; return nil })
 
-	c, w := newTestContext(http.MethodPost, "/projects/p1/plugins", `{"plugin_id":"redis"}`)
+	c, w := testutil.NewContext(http.MethodPost, "/projects/p1/plugins", `{"plugin_id":"redis"}`)
 	c.Params = gin.Params{{Key: "id", Value: "p1"}}
 	svc.Attach(c)
 	if w.Code != http.StatusCreated || redeployed != 1 {
@@ -156,7 +156,7 @@ func TestAttachPlugin_GeneratesSecretsAndRedeploys(t *testing.T) {
 		t.Fatalf("resolvePlugins = %+v", got)
 	}
 
-	c, w = newTestContext(http.MethodDelete, "/projects/p1/plugins/redis", "")
+	c, w = testutil.NewContext(http.MethodDelete, "/projects/p1/plugins/redis", "")
 	c.Params = gin.Params{{Key: "id", Value: "p1"}, {Key: "plugin", Value: "redis"}}
 	svc.Detach(c)
 	if w.Code != http.StatusOK || redeployed != 2 {
@@ -195,7 +195,7 @@ func TestPublicPlugin_IsRoutedToItsProjectsNode(t *testing.T) {
 	_, _, db := newFailoverEnv(t)
 	db.Model(&models.Project{}).Where("id = ?", "p1").Updates(map[string]interface{}{"node_id": "good", "status": "running"})
 	db.Create(&models.ProjectPlugin{ID: "pp1", ProjectID: "p1", PluginID: "supabase-rest", Domain: "db.example.com", RoutePath: "/rest/v1/", HostPort: 20007})
-	n := &NginxService{db: db, routesDir: t.TempDir(), certs: map[string]bool{}, certFailed: map[string]time.Time{}}
+	n := NewNginxService(db)
 	routes, err := n.routes()
 	if err != nil {
 		t.Fatal(err)
@@ -224,7 +224,7 @@ func TestUpdatePlugin_OnlyRedeploysWhenSettingsChange(t *testing.T) {
 	redeployed := 0
 	svc := NewPluginService(db, func(*models.Project) error { redeployed++; return nil })
 	put := func(body string) int {
-		c, w := newTestContext(http.MethodPut, "/projects/p1/plugins/supabase-rest", body)
+		c, w := testutil.NewContext(http.MethodPut, "/projects/p1/plugins/supabase-rest", body)
 		c.Params = gin.Params{{Key: "id", Value: "p1"}, {Key: "plugin", Value: "supabase-rest"}}
 		svc.Update(c)
 		return w.Code
@@ -340,7 +340,7 @@ func TestUpdatePlugin_TogglingPersistRedeploys(t *testing.T) {
 	redeployed := 0
 	svc := NewPluginService(db, func(*models.Project) error { redeployed++; return nil })
 	put := func(body string) int {
-		c, w := newTestContext(http.MethodPut, "/projects/p1/plugins/redis", body)
+		c, w := testutil.NewContext(http.MethodPut, "/projects/p1/plugins/redis", body)
 		c.Params = gin.Params{{Key: "id", Value: "p1"}, {Key: "plugin", Value: "redis"}}
 		svc.Update(c)
 		return w.Code

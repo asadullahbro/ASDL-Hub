@@ -31,7 +31,7 @@ func setupDeploy(t *testing.T, projectNode string) (*JobService, *gorm.DB) {
 
 func completeJob(t *testing.T, svc *JobService, status string) {
 	t.Helper()
-	c, w := newTestContext(http.MethodPost, "/jobs/j1/complete", `{"status":"`+status+`","logs":"done"}`)
+	c, w := testutil.NewContext(http.MethodPost, "/jobs/j1/complete", `{"status":"`+status+`","logs":"done"}`)
 	c.Params = gin.Params{{Key: "id", Value: "j1"}}
 	c.Set("vpn_ip", "10.0.0.3")
 	svc.Complete(c)
@@ -133,7 +133,7 @@ func TestDeployComplete_SupersededDeployOnSameNodeIsLeftForTheNewerOne(t *testin
 
 func TestJobGet_RedactsEnvironment(t *testing.T) {
 	svc, _ := setupDeploy(t, "old")
-	c, w := newTestContext(http.MethodGet, "/jobs/j1", "")
+	c, w := testutil.NewContext(http.MethodGet, "/jobs/j1", "")
 	c.Params = gin.Params{{Key: "id", Value: "j1"}}
 	svc.Get(c)
 

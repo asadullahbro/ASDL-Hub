@@ -9,39 +9,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
 	"github.com/asdl/hub/internal/models"
 	"github.com/asdl/hub/internal/testutil"
 )
-
-type captured struct {
-	path   string
-	header http.Header
-	body   []byte
-}
-
-// captureServer records every request it gets.
-func captureServer(t *testing.T) (*httptest.Server, func() []captured) {
-	t.Helper()
-	var mu sync.Mutex
-	var got []captured
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		b, _ := io.ReadAll(r.Body)
-		mu.Lock()
-		got = append(got, captured{r.URL.Path, r.Header.Clone(), b})
-		mu.Unlock()
-		w.WriteHeader(http.StatusNoContent)
-	}))
-	t.Cleanup(srv.Close)
-	return srv, func() []captured {
-		mu.Lock()
-		defer mu.Unlock()
-		return append([]captured(nil), got...)
-	}
-}
 
 var testEvent = Event{
 	Type: EventDeployFailed, Level: LevelError,
@@ -53,7 +26,7 @@ var testEvent = Event{
 }
 
 func TestSenders_Payloads(t *testing.T) {
-	srv, got := captureServer(t)
+	srv, got := testutil.CaptureServer(t)
 	n := &notifier{client: srv.Client(), hubURL: "https://hub.example.com"}
 	ctx := context.Background()
 
@@ -91,11 +64,11 @@ func TestSenders_Payloads(t *testing.T) {
 		} `json:"embeds"`
 		AvatarURL string `json:"avatar_url"`
 	}
-	json.Unmarshal(reqs[0].body, &discord)
+	json.Unmarshal(reqs[0].Body, &discord)
 	if len(discord.Embeds) != 1 || discord.Embeds[0].Title != testEvent.Title || discord.Embeds[0].Color != 0xef4444 ||
 		!strings.Contains(discord.Embeds[0].Description, "pull access denied") || discord.Content != "@here" ||
 		discord.AvatarURL != "https://hub.example.com/apple-icon.png" {
-		t.Errorf("discord payload: %s", reqs[0].body)
+		t.Errorf("discord payload: %s", reqs[0].Body)
 	}
 
 	var slack struct {
@@ -105,32 +78,32 @@ func TestSenders_Payloads(t *testing.T) {
 			TitleLink string `json:"title_link"`
 		} `json:"attachments"`
 	}
-	json.Unmarshal(reqs[1].body, &slack)
+	json.Unmarshal(reqs[1].Body, &slack)
 	if !strings.Contains(slack.Text, testEvent.Title) || len(slack.Attachments) != 1 || slack.Attachments[0].Color != "#ef4444" ||
 		slack.Attachments[0].TitleLink != testEvent.URL {
-		t.Errorf("slack payload: %s", reqs[1].body)
+		t.Errorf("slack payload: %s", reqs[1].Body)
 	}
 
-	if reqs[2].path != "/bot123:abc/sendMessage" {
-		t.Errorf("telegram path %s", reqs[2].path)
+	if reqs[2].Path != "/bot123:abc/sendMessage" {
+		t.Errorf("telegram path %s", reqs[2].Path)
 	}
 	var tg map[string]interface{}
-	json.Unmarshal(reqs[2].body, &tg)
+	json.Unmarshal(reqs[2].Body, &tg)
 	if tg["chat_id"] != "42" || tg["parse_mode"] != "HTML" || !strings.Contains(tg["text"].(string), "<b>api failed to deploy</b>") {
-		t.Errorf("telegram payload: %s", reqs[2].body)
+		t.Errorf("telegram payload: %s", reqs[2].Body)
 	}
 
-	if reqs[3].path != "/asdl-test" || reqs[3].header.Get("Priority") != "5" || reqs[3].header.Get("Title") != testEvent.Title ||
-		reqs[3].header.Get("Authorization") != "Bearer tk" || reqs[3].header.Get("Click") != testEvent.URL {
-		t.Errorf("ntfy request: %s %v", reqs[3].path, reqs[3].header)
+	if reqs[3].Path != "/asdl-test" || reqs[3].Header.Get("Priority") != "5" || reqs[3].Header.Get("Title") != testEvent.Title ||
+		reqs[3].Header.Get("Authorization") != "Bearer tk" || reqs[3].Header.Get("Click") != testEvent.URL {
+		t.Errorf("ntfy request: %s %v", reqs[3].Path, reqs[3].Header)
 	}
 
-	if sig := reqs[4].header.Get("X-ASDL-Signature"); sig != "sha256="+signBody("s3", reqs[4].body) {
+	if sig := reqs[4].Header.Get("X-ASDL-Signature"); sig != "sha256="+signBody("s3", reqs[4].Body) {
 		t.Errorf("webhook signature %q", sig)
 	}
 	var ev Event
-	if err := json.Unmarshal(reqs[4].body, &ev); err != nil || ev.Type != EventDeployFailed || ev.Title != testEvent.Title {
-		t.Errorf("webhook body: %s", reqs[4].body)
+	if err := json.Unmarshal(reqs[4].Body, &ev); err != nil || ev.Type != EventDeployFailed || ev.Title != testEvent.Title {
+		t.Errorf("webhook body: %s", reqs[4].Body)
 	}
 }
 
@@ -277,7 +250,7 @@ func TestWantsEvent(t *testing.T) {
 }
 
 func TestEmit_DeliversOnceAndRecordsOutcome(t *testing.T) {
-	srv, got := captureServer(t)
+	srv, got := testutil.CaptureServer(t)
 	db := testutil.NewDB(t, &models.NotificationChannel{})
 	s := NewNotificationService(db, "https://hub.example.com")
 	s.n.client = srv.Client()
@@ -291,73 +264,20 @@ func TestEmit_DeliversOnceAndRecordsOutcome(t *testing.T) {
 	s.Emit(ev)
 	s.Emit(ev) // a duplicate within a minute is dropped
 	s.Emit(Event{Type: EventDeployFailed, Title: "not subscribed"})
-	waitFor(t, func() bool { return len(got()) >= 1 })
+	testutil.WaitFor(t, func() bool { return len(got()) >= 1 })
 	time.Sleep(100 * time.Millisecond)
 	if n := len(got()); n != 1 {
 		t.Fatalf("delivered %d times, want 1", n)
 	}
-	waitFor(t, func() bool {
+	testutil.WaitFor(t, func() bool {
 		var ch models.NotificationChannel
 		db.First(&ch, "id = ?", "c1")
 		return ch.LastSentAt != nil
 	})
 }
 
-func waitFor(t *testing.T, ok func() bool) {
-	t.Helper()
-	for i := 0; i < 100; i++ {
-		if ok() {
-			return
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	t.Fatal("timed out")
-}
-
-func TestHealth_AnnouncesDownThenBackUp(t *testing.T) {
-	srv, got := captureServer(t)
-	hs, _, db := newFailoverEnv(t)
-	db.AutoMigrate(&models.NotificationChannel{})
-	s := NewNotificationService(db, "")
-	s.n.client = srv.Client()
-	t.Cleanup(func() { hubNotifications = nil })
-	db.Create(&models.NotificationChannel{ID: "c1", Name: "hook", Type: "webhook", Enabled: true,
-		Config: models.SecretEnvVars{{Key: "url", Value: srv.URL}}, Events: []string{EventAppDown, EventAppRecovered}})
-
-	p := loadProject(db)
-	hs.handleUnhealthyProject(&p)
-	hs.handleUnhealthyProject(&p) // still down: announced once
-	waitFor(t, func() bool { return len(got()) == 1 })
-	var ev Event
-	json.Unmarshal(got()[0].body, &ev)
-	if ev.Type != EventAppDown || ev.Project != "api" || !strings.Contains(ev.Message, "moved to good") {
-		t.Fatalf("down event: %+v", ev)
-	}
-
-	// It answers again (on the node it moved to).
-	health := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
-	defer health.Close()
-	host, port, _ := net.SplitHostPort(strings.TrimPrefix(health.URL, "http://"))
-	db.Model(&models.Node{}).Where("id = ?", "good").Update("vpn_ip", host)
-	db.Model(&models.Project{}).Where("id = ?", "p1").Updates(map[string]interface{}{"node_id": "good", "status": "running"})
-	db.Model(&models.Project{}).Where("id = ?", "p1").Select("ports").Updates(&models.Project{Ports: []string{port + ":8000"}})
-	hs.checkAllProjects()
-	waitFor(t, func() bool { return len(got()) == 2 })
-	json.Unmarshal(got()[1].body, &ev)
-	if ev.Type != EventAppRecovered || ev.Node != "good" {
-		t.Fatalf("recovered event: %+v", ev)
-	}
-}
-
-func TestLastLines_SkipsAgentSummary(t *testing.T) {
-	logs := "pulling\nLogin Succeeded\n====================================\nCompleted at: 2026-09-27T10:31:27+01:00\nExit Code: 1\nDuration: 1167ms\nSTDOUT:\nLogin Succeeded\nSTDERR:\nError response from daemon: manifest unknown\n"
-	if got := lastLines(logs, 2); got != "Login Succeeded\nError response from daemon: manifest unknown" {
-		t.Errorf("got %q", got)
-	}
-}
-
 func TestCustomNotificationPlugin(t *testing.T) {
-	srv, got := captureServer(t)
+	srv, got := testutil.CaptureServer(t)
 	teams := NotificationType{
 		ID: "teams", Name: "Microsoft Teams",
 		Fields: []NotificationField{{Key: "url", Label: "Workflow URL", Secret: true, Required: true}, {Key: "token", Label: "Token"}},
@@ -400,12 +320,12 @@ func TestCustomNotificationPlugin(t *testing.T) {
 		Color int    `json:"color"`
 		Hex   string `json:"hex"`
 	}
-	if err := json.Unmarshal(r.body, &body); err != nil {
-		t.Fatalf("body isn't JSON: %v: %s", err, r.body)
+	if err := json.Unmarshal(r.Body, &body); err != nil {
+		t.Fatalf("body isn't JSON: %v: %s", err, r.Body)
 	}
-	if r.path != "/post" || r.header.Get("X-Token") != "tk" || r.header.Get("Content-Type") != "application/json" ||
+	if r.Path != "/post" || r.Header.Get("X-Token") != "tk" || r.Header.Get("Content-Type") != "application/json" ||
 		body.Title != ev.Title || body.Color != 0xef4444 || body.Hex != "#ef4444" || !strings.Contains(body.Text, "Node: pc") {
-		t.Errorf("request %s %v %+v", r.path, r.header, body)
+		t.Errorf("request %s %v %+v", r.Path, r.Header, body)
 	}
 	if v := viewChannel(ch, s.typeByID("teams")); configMap(v.Config)["url"] != models.MaskedValue {
 		t.Error("secret field not masked")

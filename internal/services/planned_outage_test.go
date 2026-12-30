@@ -9,16 +9,14 @@ import (
 	"github.com/asdl/hub/internal/testutil"
 )
 
-// An agent that says it is going away (someone stopped it) leaves a planned outage behind, and planned outages
-// don't lower the node's placement score the way real drop-outs do.
-func TestPlannedOutage_DoesNotCountAgainstTheNode(t *testing.T) {
-	db := testutil.NewDB(t, &models.Node{}, &models.NodeOutage{}, &models.Project{}, &models.Setting{})
+// An agent that says it is going away (someone stopped it) leaves a planned outage behind.
+func TestPlannedOutage_IsRecordedAsPlanned(t *testing.T) {
+	db := testutil.NewDB(t, &models.Node{}, &models.NodeOutage{}, &models.Setting{})
 	svc := NewNodeService(db)
 	last := time.Now().Add(-2 * time.Minute)
 	db.Create(&models.Node{ID: "n1", Hostname: "laptop", VPNIP: "10.100.0.2", Online: true, LastHeartbeat: last, HealthScore: 80})
-	db.Create(&models.Node{ID: "n2", Hostname: "pc", VPNIP: "10.100.0.3", Online: true, LastHeartbeat: time.Now(), HealthScore: 80})
 
-	c, w := newTestContext(http.MethodPost, "/nodes/self/going-away", "")
+	c, w := testutil.NewContext(http.MethodPost, "/nodes/self/going-away", "")
 	c.Set("vpn_ip", "10.100.0.2")
 	svc.GoingAway(c)
 	if w.Code != http.StatusOK {
@@ -31,21 +29,6 @@ func TestPlannedOutage_DoesNotCountAgainstTheNode(t *testing.T) {
 	var o models.NodeOutage
 	if err := db.First(&o, "node_id = ?", "n1").Error; err != nil || !o.Planned {
 		t.Fatalf("outage after going away: %+v (%v), want planned", o, err)
-	}
-
-	// A real drop-out on the other node is not planned, and only it is held against its node.
-	db.Create(&models.NodeOutage{NodeID: "n2", StartedAt: time.Now().Add(-time.Hour)})
-	cands := placementCandidates(db, &models.Project{ID: "p", NodeID: "elsewhere"}, nil, time.Now())
-	for _, c := range cands {
-		if c.Node.ID == "n2" && c.OutagesToday != 1 {
-			t.Errorf("pc's unplanned outage counted %d times, want 1", c.OutagesToday)
-		}
-	}
-	db.Model(&models.Node{}).Where("id = ?", "n1").Update("online", true)
-	for _, c := range placementCandidates(db, &models.Project{ID: "p", NodeID: "elsewhere"}, nil, time.Now()) {
-		if c.Node.ID == "n1" && c.OutagesToday != 0 {
-			t.Errorf("laptop's planned outage counted against it (%d)", c.OutagesToday)
-		}
 	}
 }
 

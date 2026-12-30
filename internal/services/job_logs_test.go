@@ -11,6 +11,7 @@ import (
 	"github.com/gorilla/websocket"
 
 	"github.com/asdl/hub/internal/models"
+	"github.com/asdl/hub/internal/testutil"
 )
 
 func TestJobLogHubAppendSkipsWhatItAlreadyHas(t *testing.T) {
@@ -64,7 +65,7 @@ func TestJobLogHubKeepsOnlyTheTail(t *testing.T) {
 }
 
 func appendLogs(svc *JobService, jobID, fromIP, body string) int {
-	c, w := newTestContext(http.MethodPost, "/jobs/"+jobID+"/logs", body)
+	c, w := testutil.NewContext(http.MethodPost, "/jobs/"+jobID+"/logs", body)
 	c.Params = gin.Params{{Key: "id", Value: jobID}}
 	c.Set("vpn_ip", fromIP)
 	svc.AppendLogs(c)

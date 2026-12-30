@@ -11,6 +11,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/asdl/hub/internal/models"
+	"github.com/asdl/hub/internal/testutil"
 )
 
 func TestMaintenance_MovesAppsAndBlocksNewOnes(t *testing.T) {
@@ -67,7 +68,7 @@ func TestMaintenance_NodeCanOnlyChangeItsOwn(t *testing.T) {
 	_, _, db := newFailoverEnv(t)
 	ops := NewNodeOpsService(db, NewDeployer(db))
 	call := func(nodeID, fromIP string) int {
-		c, w := newTestContext(http.MethodPost, "/nodes/"+nodeID+"/maintenance", `{"enabled":true}`)
+		c, w := testutil.NewContext(http.MethodPost, "/nodes/"+nodeID+"/maintenance", `{"enabled":true}`)
 		c.Params = gin.Params{{Key: "id", Value: nodeID}}
 		c.Set("vpn_ip", fromIP)
 		ops.SetMaintenanceFromNode(c)
@@ -124,7 +125,7 @@ func containerLogsRequest(t *testing.T, query string, caps []string) (*httptest.
 	// A struct update, because the JSON serializer of Capabilities doesn't run for a plain column update.
 	db.Model(&models.Node{}).Where("id = ?", "good").Select("capabilities").Updates(&models.Node{Capabilities: caps})
 	ops := NewNodeOpsService(db, NewDeployer(db))
-	c, w := newTestContext(http.MethodPost, "/nodes/good/containers/api/logs"+query, "")
+	c, w := testutil.NewContext(http.MethodPost, "/nodes/good/containers/api/logs"+query, "")
 	c.Params = gin.Params{{Key: "id", Value: "good"}, {Key: "name", Value: "api"}}
 	ops.ContainerLogs(c)
 	return w, db

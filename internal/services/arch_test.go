@@ -10,6 +10,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/asdl/hub/internal/models"
+	"github.com/asdl/hub/internal/testutil"
 )
 
 // archEnv: p1 "api" runs on "dead" (amd64, offline); "arm" (arm64, healthiest) and "x86" (amd64) are online.
@@ -108,7 +109,7 @@ func failDeploy(t *testing.T, db *gorm.DB, js *JobService, node, vpn, body strin
 	if err != nil {
 		t.Fatal(err)
 	}
-	c, w := newTestContext(http.MethodPost, "/jobs/x/complete", body)
+	c, w := testutil.NewContext(http.MethodPost, "/jobs/x/complete", body)
 	c.Params = gin.Params{{Key: "id", Value: job.ID}}
 	c.Set("vpn_ip", vpn)
 	js.Complete(c)
@@ -187,7 +188,7 @@ func TestMove_RefusedToIncompatibleNodeUnlessEmulating(t *testing.T) {
 	setPlatforms(db, false, "linux/amd64")
 	ms := NewMigrationService(db, js, nil, NewDeployer(db))
 	move := func() (int, string) {
-		c, w := newTestContext(http.MethodPost, "/migrations", `{"project_id":"p1","target_node_id":"arm"}`)
+		c, w := testutil.NewContext(http.MethodPost, "/migrations", `{"project_id":"p1","target_node_id":"arm"}`)
 		ms.MigrateProject(c)
 		return w.Code, w.Body.String()
 	}
@@ -220,7 +221,7 @@ func TestFailover_PassesAllowEmulationWhenOn(t *testing.T) {
 
 func TestHeartbeat_RecordsArchitecture(t *testing.T) {
 	_, _, db := archEnv(t)
-	c, w := newTestContext(http.MethodPost, "/nodes/self/heartbeat", `{"architecture":"aarch64"}`)
+	c, w := testutil.NewContext(http.MethodPost, "/nodes/self/heartbeat", `{"architecture":"aarch64"}`)
 	c.Set("vpn_ip", "10.0.0.4")
 	NewNodeService(db).Heartbeat(c)
 	var n models.Node

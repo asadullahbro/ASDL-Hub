@@ -2,8 +2,6 @@ package services
 
 import (
 	"net/http"
-	"net/http/httptest"
-	"strings"
 	"testing"
 	"time"
 
@@ -19,22 +17,12 @@ func newJobTestService(t *testing.T) (*JobService, *gorm.DB) {
 	return NewJobService(db), db
 }
 
-func newTestContext(method, url, body string) (*gin.Context, *httptest.ResponseRecorder) {
-	gin.SetMode(gin.TestMode)
-	w := httptest.NewRecorder()
-	c, _ := gin.CreateTestContext(w)
-	req := httptest.NewRequest(method, url, strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	c.Request = req
-	return c, w
-}
-
 func TestJobClaim_ReturnsOldestPendingJob(t *testing.T) {
 	svc, db := newJobTestService(t)
 	db.Create(&models.Node{ID: "n1", Hostname: "mac-mini", VPNIP: "10.100.0.2"})
 	db.Create(&models.Job{ID: "j1", NodeID: "n1", Type: models.JobTypeCommand, Status: models.JobStatusPending, Command: "echo hi"})
 
-	c, w := newTestContext(http.MethodPost, "/jobs/claim", "")
+	c, w := testutil.NewContext(http.MethodPost, "/jobs/claim", "")
 	c.Set("vpn_ip", "10.100.0.2")
 	svc.Claim(c)
 
@@ -56,7 +44,7 @@ func TestJobClaim_NoJobsReturnsNoContent(t *testing.T) {
 	svc, db := newJobTestService(t)
 	db.Create(&models.Node{ID: "n1", Hostname: "mac-mini", VPNIP: "10.100.0.2"})
 
-	c, w := newTestContext(http.MethodPost, "/jobs/claim", "")
+	c, w := testutil.NewContext(http.MethodPost, "/jobs/claim", "")
 	c.Set("vpn_ip", "10.100.0.2")
 	svc.Claim(c)
 
@@ -70,7 +58,7 @@ func TestJobClaim_IdentifiesNodeByVPNIP(t *testing.T) {
 	db.Create(&models.Node{ID: "n1", Hostname: "mac-mini", VPNIP: "10.100.0.2"})
 	db.Create(&models.Job{ID: "j1", NodeID: "n1", Type: models.JobTypeCommand, Status: models.JobStatusPending, Command: "echo hi"})
 
-	c, w := newTestContext(http.MethodPost, "/jobs/claim", "")
+	c, w := testutil.NewContext(http.MethodPost, "/jobs/claim", "")
 	c.Set("vpn_ip", "10.100.0.2")
 	svc.Claim(c)
 
@@ -82,7 +70,7 @@ func TestJobClaim_IdentifiesNodeByVPNIP(t *testing.T) {
 func TestJobClaim_UnknownNodeNotFound(t *testing.T) {
 	svc, _ := newJobTestService(t)
 
-	c, w := newTestContext(http.MethodPost, "/jobs/claim?node_id=ghost", "")
+	c, w := testutil.NewContext(http.MethodPost, "/jobs/claim?node_id=ghost", "")
 	c.Set("vpn_ip", "10.100.0.99")
 	svc.Claim(c)
 
@@ -96,7 +84,7 @@ func TestJobComplete_UpdatesStatusAndLogs(t *testing.T) {
 	db.Create(&models.Node{ID: "n1", Hostname: "mac-mini", VPNIP: "10.100.0.2"})
 	db.Create(&models.Job{ID: "j1", NodeID: "n1", Type: models.JobTypeCommand, Status: models.JobStatusRunning, Command: "echo hi"})
 
-	c, w := newTestContext(http.MethodPost, "/jobs/j1/complete", `{"status":"completed","logs":"hi\n","exit_code":0}`)
+	c, w := testutil.NewContext(http.MethodPost, "/jobs/j1/complete", `{"status":"completed","logs":"hi\n","exit_code":0}`)
 	c.Params = gin.Params{{Key: "id", Value: "j1"}}
 	c.Set("vpn_ip", "10.100.0.2")
 	svc.Complete(c)
@@ -120,7 +108,7 @@ func TestJobComplete_RejectsWrongNode(t *testing.T) {
 	db.Create(&models.Node{ID: "n1", Hostname: "mac-mini", VPNIP: "10.100.0.2"})
 	db.Create(&models.Job{ID: "j1", NodeID: "n1", Type: models.JobTypeCommand, Status: models.JobStatusRunning, Command: "echo hi"})
 
-	c, w := newTestContext(http.MethodPost, "/jobs/j1/complete", `{"status":"completed"}`)
+	c, w := testutil.NewContext(http.MethodPost, "/jobs/j1/complete", `{"status":"completed"}`)
 	c.Params = gin.Params{{Key: "id", Value: "j1"}}
 	c.Set("vpn_ip", "10.999.0.99") // not this job's node
 
@@ -134,7 +122,7 @@ func TestJobComplete_RejectsWrongNode(t *testing.T) {
 func TestJobComplete_UnknownJobNotFound(t *testing.T) {
 	svc, _ := newJobTestService(t)
 
-	c, w := newTestContext(http.MethodPost, "/jobs/ghost/complete", `{"status":"completed"}`)
+	c, w := testutil.NewContext(http.MethodPost, "/jobs/ghost/complete", `{"status":"completed"}`)
 	c.Params = gin.Params{{Key: "id", Value: "ghost"}}
 
 	svc.Complete(c)
@@ -148,7 +136,7 @@ func TestJobCreate_QueuesPendingJob(t *testing.T) {
 	svc, db := newJobTestService(t)
 	db.Create(&models.Node{ID: "n1", Hostname: "mac-mini", VPNIP: "10.100.0.2"})
 
-	c, w := newTestContext(http.MethodPost, "/jobs", `{"node_id":"n1","type":"command","command":"df -h"}`)
+	c, w := testutil.NewContext(http.MethodPost, "/jobs", `{"node_id":"n1","type":"command","command":"df -h"}`)
 	svc.Create(c)
 
 	if w.Code != http.StatusCreated {
@@ -165,7 +153,7 @@ func TestJobCreate_QueuesPendingJob(t *testing.T) {
 func TestJobCreate_UnknownNodeRejected(t *testing.T) {
 	svc, _ := newJobTestService(t)
 
-	c, w := newTestContext(http.MethodPost, "/jobs", `{"node_id":"ghost","type":"command","command":"df -h"}`)
+	c, w := testutil.NewContext(http.MethodPost, "/jobs", `{"node_id":"ghost","type":"command","command":"df -h"}`)
 	svc.Create(c)
 
 	if w.Code != http.StatusNotFound {

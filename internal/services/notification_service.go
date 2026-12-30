@@ -47,6 +47,9 @@ func NewNotificationService(db *gorm.DB, hubURL string) *NotificationService {
 	return s
 }
 
+// DisableNotifications drops every event from now on; tests use it to clean up after NewNotificationService.
+func DisableNotifications() { hubNotifications = nil }
+
 // notify sends ev to every channel that wants it, in the background.
 func notify(ev Event) {
 	if s := hubNotifications; s != nil {

@@ -10,6 +10,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/asdl/hub/internal/models"
+	"github.com/asdl/hub/internal/testutil"
 )
 
 const (
@@ -168,14 +169,14 @@ func TestRollbackAPI(t *testing.T) {
 	hs, db := rollbackEnv(t, TriggerCI, 60)
 	svc := NewProjectService(db, hs.deployer)
 
-	c, w := newTestContext(http.MethodGet, "/projects/p1/rollback", "")
+	c, w := testutil.NewContext(http.MethodGet, "/projects/p1/rollback", "")
 	c.Params = append(c.Params, ginParam("id", "p1"))
 	svc.RollbackInfo(c)
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), imgV1) || !strings.Contains(w.Body.String(), `"current_image":"`+imgV2) {
 		t.Fatalf("info should name both images: %d %s", w.Code, w.Body.String())
 	}
 
-	c, w = newTestContext(http.MethodPost, "/projects/p1/rollback", "")
+	c, w = testutil.NewContext(http.MethodPost, "/projects/p1/rollback", "")
 	c.Params = append(c.Params, ginParam("id", "p1"))
 	svc.Rollback(c)
 	if w.Code != http.StatusAccepted {
@@ -186,7 +187,7 @@ func TestRollbackAPI(t *testing.T) {
 	}
 
 	// The rollback is now pending: a second one is refused until it finishes.
-	c, w = newTestContext(http.MethodPost, "/projects/p1/rollback", "")
+	c, w = testutil.NewContext(http.MethodPost, "/projects/p1/rollback", "")
 	c.Params = append(c.Params, ginParam("id", "p1"))
 	svc.Rollback(c)
 	if w.Code != http.StatusConflict {
@@ -197,7 +198,7 @@ func TestRollbackAPI(t *testing.T) {
 func TestRollbackAPI_NothingToGoBackTo(t *testing.T) {
 	hs, _, db := newFailoverEnv(t)
 	svc := NewProjectService(db, hs.deployer)
-	c, w := newTestContext(http.MethodPost, "/projects/p1/rollback", "")
+	c, w := testutil.NewContext(http.MethodPost, "/projects/p1/rollback", "")
 	c.Params = append(c.Params, ginParam("id", "p1"))
 	svc.Rollback(c)
 	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "no earlier version") {

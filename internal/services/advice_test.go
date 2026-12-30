@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/asdl/hub/internal/models"
+	"github.com/asdl/hub/internal/testutil"
 )
 
 const g int64 = 1 << 30
@@ -83,13 +84,13 @@ func TestParsers(t *testing.T) {
 }
 
 func TestAdviceReport_HeartbeatResourcesReachTheReport(t *testing.T) {
-	svc, db := newNodeTestService(t)
+	db := testutil.NewDB(t, &models.Node{}, &models.Setting{})
 	db.Create(&models.Node{ID: "adv-ark", Hostname: "ark", VPNIP: "10.100.0.31", Online: true, CPU: 2,
 		MemoryTotal: 12 * g, MemoryUsed: 11 * g, DiskTotal: 48 * g, DiskUsed: 20 * g,
 		Resources: &models.NodeResources{SwapTotal: 4 * g, SwapUsed: 4 * g, IOPressure: 85, At: time.Now(),
 			TopProcs: []models.ProcessUse{{Name: "chrome", Count: 18, RSS: 3 * g, Swap: 2 * g}}}})
 	db.Create(&models.Node{ID: "adv-pc", Hostname: "pc", VPNIP: "10.100.0.32", Online: false})
-	hub, nodes := NewAdviceService(svc.db).Report()
+	hub, nodes := NewAdviceService(db).Report()
 	if hub.Stats.MemoryTotal == 0 || hub.Advice == nil {
 		t.Errorf("the Hub server should report itself: %+v", hub.Stats)
 	}

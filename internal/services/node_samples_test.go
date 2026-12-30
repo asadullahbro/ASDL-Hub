@@ -10,6 +10,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/asdl/hub/internal/models"
+	"github.com/asdl/hub/internal/testutil"
 )
 
 func countSamples(svc *NodeService, nodeID string) int64 {
@@ -38,7 +39,7 @@ func TestHeartbeat_StoresASampleButNotOnEveryBeat(t *testing.T) {
 	svc, db := newNodeTestService(t)
 	db.Create(&models.Node{ID: "hb-n1", Hostname: "tower", VPNIP: "10.100.0.8", Online: true, MemoryTotal: 100, DiskTotal: 200})
 	beat := func() {
-		c, w := newTestContext(http.MethodPost, "/nodes/self/heartbeat", `{"cpu_percent":40,"memory_used":25,"disk_used":50,"load_avg_1":1.5,"ping_latency":12,"wifi_signal":70}`)
+		c, w := testutil.NewContext(http.MethodPost, "/nodes/self/heartbeat", `{"cpu_percent":40,"memory_used":25,"disk_used":50,"load_avg_1":1.5,"ping_latency":12,"wifi_signal":70}`)
 		c.Params = gin.Params{{Key: "id", Value: "self"}}
 		c.Set("vpn_ip", "10.100.0.8")
 		svc.Heartbeat(c)
@@ -108,7 +109,7 @@ func TestSamplesAPI(t *testing.T) {
 		Hours   int                 `json:"hours"`
 		Samples []models.NodeSample `json:"samples"`
 	}) {
-		c, w := newTestContext(http.MethodGet, "/nodes/"+id+"/samples"+query, "")
+		c, w := testutil.NewContext(http.MethodGet, "/nodes/"+id+"/samples"+query, "")
 		c.Params = gin.Params{{Key: "id", Value: id}}
 		svc.Samples(c)
 		var out struct {
