@@ -17,6 +17,11 @@ import (
 func TestHealth_AnnouncesDownThenBackUp(t *testing.T) {
 	srv, got := testutil.CaptureServer(t)
 	hs, _, db := newFailoverEnv(t)
+	// Alerts are delivered in the background. With one connection their queries wait for the test's instead of failing
+	// with "table is locked", which SQLite's shared in-memory mode does to a second connection.
+	if conn, err := db.DB(); err == nil {
+		conn.SetMaxOpenConns(1)
+	}
 	db.AutoMigrate(&models.NotificationChannel{})
 	notify.NewNotificationService(db, "")
 	t.Cleanup(notify.DisableNotifications)
