@@ -93,6 +93,7 @@ func Init(dsn string) (*gorm.DB, error) {
 		&models.GitHubToken{},
 		&models.OIDCDeployment{},
 		&models.MCPToken{},
+		&models.HubPlugin{},
 	); err != nil {
 		return nil, err
 	}

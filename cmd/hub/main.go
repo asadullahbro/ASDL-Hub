@@ -28,6 +28,7 @@ import (
 	"github.com/asdl/hub/internal/cli"
 	"github.com/asdl/hub/internal/db"
 	"github.com/asdl/hub/internal/embeddedpg"
+	"github.com/asdl/hub/internal/hubplugins"
 	"github.com/asdl/hub/internal/mcp"
 	"github.com/asdl/hub/internal/models"
 	"github.com/asdl/hub/internal/nginx"
@@ -450,6 +451,20 @@ For the command line, run: asdl-hub help
 	})
 	router.Any("/mcp", mcpServer.Handle)
 
+	// Plugins of the Hub itself: none come with it; admins install them from the catalog. They use the MCP tools too,
+	// with the scopes shown at install.
+	hubPlugins := hubplugins.New(database, getEnv("PLUGIN_DIR", "./data/hub-plugins"), cfg.Server.HubURL, os.Getenv("PLUGIN_CATALOG_URL"),
+		func(who string, scopes []string, tool string, args map[string]any) (any, error) {
+			caller := &mcp.Caller{Name: who, Scopes: map[string]bool{}}
+			for _, s := range scopes {
+				caller.Scopes[s] = true
+			}
+			return mcpServer.Call(caller, tool, args)
+		})
+	notify.PluginTypes = hubPlugins.Channels
+	go hubPlugins.StartAll()
+	router.Any(hubplugins.PublicPath, hubPlugins.Public)
+
 	// PROTECTED API ROUTES - Require JWT authentication with role-based access control
 	protected := router.Group("/api/v1")
 	protected.Use(middleware.Auth(authService))
@@ -760,6 +775,16 @@ echo "Agent updated successfully"
 		protected.DELETE("/projects/:id/snapshots/:snapshot", middleware.RequireRole(models.RoleAdmin, models.RoleOperator), snapshotService.Delete)
 		protected.GET("/projects/:id/snapshots/:snapshot/download", middleware.RequireRole(models.RoleAdmin, models.RoleOperator), snapshotService.Download)
 		protected.POST("/projects/:id/snapshots/:snapshot/restore", middleware.RequireRole(models.RoleAdmin, models.RoleOperator), snapshotService.Restore)
+		hubPluginRoutes := protected.Group("/hub-plugins")
+		hubPluginRoutes.Use(middleware.RequireRole(models.RoleAdmin))
+		{
+			hubPluginRoutes.GET("", hubPlugins.List)
+			hubPluginRoutes.POST("/:id/install", hubPlugins.Install)
+			hubPluginRoutes.POST("/:id/update", hubPlugins.Update)
+			hubPluginRoutes.PUT("/:id/enabled", hubPlugins.Enabled)
+			hubPluginRoutes.PUT("/:id/settings", hubPlugins.Settings)
+			hubPluginRoutes.DELETE("/:id", hubPlugins.Remove)
+		}
 		notifications := protected.Group("/notifications")
 		notifications.Use(middleware.RequireRole(models.RoleAdmin))
 		{
@@ -844,6 +869,7 @@ echo "Agent updated successfully"
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		srv.Shutdown(ctx)
+		hubPlugins.Close()
 		if err := pgServer.Stop(); err != nil {
 			log.Printf("Stopping the embedded database: %v", err)
 		}

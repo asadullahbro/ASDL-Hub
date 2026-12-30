@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { Puzzle, Plus, Trash2 } from 'lucide-react';
+import { HubPluginCards } from '@/components/plugins/HubPlugins';
 import { NotificationPlugins } from '@/components/plugins/NotificationPlugins';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Button } from '@/components/ui/Button';
@@ -9,6 +10,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Field, Modal, inputClass } from '@/components/ui/Modal';
 import { Choice, Tabs } from '@/components/ui/Tabs';
 import { api } from '@/lib/api';
+import { HubPluginList, hubPluginApi } from '@/lib/hubPlugins';
 import type { Plugin, Project } from '@/types';
 import { useAuth } from '@/components/providers/AuthProvider';
 
@@ -34,6 +36,8 @@ const EXAMPLE = `{
   "provides": { "MEMCACHED_URL": "{{host}}:{{port}}" }
 }`;
 
+type Tab = 'browse' | 'installed' | 'notifications';
+
 export default function PluginsPage() {
   const { user } = useAuth();
   const isAdmin = user?.role === 'admin';
@@ -45,8 +49,9 @@ export default function PluginsPage() {
   const [adding, setAdding] = useState(false);
   const [manifest, setManifest] = useState(EXAMPLE);
   // Which tab is shown, and which kind of plugin the custom form adds.
-  const [tab, setTab] = useState<'apps' | 'notifications'>('apps');
+  const [tab, setTab] = useState<Tab>('browse');
   const [kind, setKind] = useState<'app' | 'notification'>('app');
+  const [hub, setHub] = useState<HubPluginList | null>(null);
   const [notifyReload, setNotifyReload] = useState(0);
   const [attachTo, setAttachTo] = useState<Record<string, string>>({});
   // The attach form, for plugins that need settings or a domain.
@@ -75,16 +80,29 @@ export default function PluginsPage() {
     load();
   }, [load]);
 
+  // The catalog comes from the internet, so it must not hold up the rest of the page.
+  useEffect(() => {
+    if (isAdmin) hubPluginApi.list().then(setHub).catch(err => setHub({ plugins: [], catalog_error: err instanceof Error ? err.message : 'failed' }));
+  }, [isAdmin]);
+
+  const hubChanged = (list: HubPluginList, message: string) => {
+    setHub(list);
+    setError(null);
+    if (message) setNotice(message);
+    setNotifyReload(n => n + 1); // a plugin can add a kind of notification channel
+  };
+
   // Links (e.g. from a test notification) open a tab: /plugins?tab=notifications.
   useEffect(() => {
-    if (new URLSearchParams(window.location.search).get('tab') === 'notifications') setTab('notifications');
+    const t = new URLSearchParams(window.location.search).get('tab');
+    if (t === 'notifications' || t === 'installed') setTab(t);
   }, []);
 
-  const showTab = (t: 'apps' | 'notifications') => {
+  const showTab = (t: Tab) => {
     setTab(t);
     setError(null);
     setNotice(null);
-    window.history.replaceState(null, '', t === 'apps' ? '/plugins' : '/plugins?tab=notifications');
+    window.history.replaceState(null, '', t === 'browse' ? '/plugins' : `/plugins?tab=${t}`);
   };
 
   const openCustom = () => {
@@ -124,31 +142,8 @@ export default function PluginsPage() {
     run(() => api.addCustomPlugin(parsed), 'Plugin added.').then(() => setAdding(false));
   };
 
-  return (
-    <div className="space-y-6">
-      <PageHeader
-        icon={Puzzle}
-        title="Plugins"
-        description={
-          tab === 'notifications'
-            ? 'Get told about failed deploys, apps going down and nodes going offline, on Discord, Slack, Telegram, ntfy, email or a webhook.'
-            : 'Companion services attached to a project, like a cache or a search engine. They run next to it in a private network and move with it between nodes.'
-        }
-        actions={isAdmin && <Button variant="primary" icon={Plus} onClick={openCustom}>Custom plugin</Button>}
-      />
-
-      {isAdmin && (
-        <Tabs tabs={[['apps', 'App plugins'], ['notifications', 'Notifications']] as const} value={tab} onChange={showTab} />
-      )}
-
-      {error && <div className="text-sm text-status-red">{error}</div>}
-      {notice && <div className="text-sm text-status-green">{notice}</div>}
-
-      {tab === 'notifications' && isAdmin ? (
-        <NotificationPlugins reloadKey={notifyReload} />
-      ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          {plugins.map(p => {
+  const appCards = (list: Plugin[]) =>
+    list.map(p => {
             const available = projects.filter(pr => !p.attached_to.includes(pr.name));
             return (
               <div key={p.id} className="bg-surface border border-border rounded-lg p-5 flex flex-col gap-4">
@@ -156,7 +151,8 @@ export default function PluginsPage() {
                   <div>
                     <div className="text-sm font-semibold text-text-primary flex items-center gap-2">
                       {p.name}
-                      <Badge>{p.builtin ? 'built-in' : 'custom'}</Badge>
+                      <Badge>for an app</Badge>
+                      {!p.builtin && <Badge>custom</Badge>}
                       {p.public && <Badge tone="info">public</Badge>}
                     </div>
                     <p className="text-xs text-text-secondary mt-1">{p.description}</p>
@@ -212,8 +208,51 @@ export default function PluginsPage() {
                 )}
               </div>
             );
-          })}
-        </div>
+    });
+
+  // Browse has everything on offer, Installed what is in use.
+  const hubPlugins = isAdmin ? hub?.plugins ?? [] : [];
+  const shownHub = tab === 'installed' ? hubPlugins.filter(p => p.installed) : hubPlugins;
+  const shownApps = tab === 'installed' ? plugins.filter(p => p.attached_to.length > 0) : plugins;
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        icon={Puzzle}
+        title="Plugins"
+        description={
+          tab === 'notifications'
+            ? 'Get told about failed deploys, apps going down and nodes going offline, on Discord, Slack, Telegram, ntfy, email or a webhook.'
+            : 'Extras you add when you need them, for the Hub itself or for one of your apps. Nothing is downloaded until you ask for it.'
+        }
+        actions={isAdmin && <Button variant="primary" icon={Plus} onClick={openCustom}>Custom plugin</Button>}
+      />
+
+      {isAdmin && (
+        <Tabs tabs={[['browse', 'Browse'], ['installed', 'Installed'], ['notifications', 'Notifications']] as const} value={tab} onChange={showTab} />
+      )}
+
+      {error && <div className="text-sm text-status-red">{error}</div>}
+      {notice && <div className="text-sm text-status-green">{notice}</div>}
+
+      {tab === 'notifications' && isAdmin ? (
+        <NotificationPlugins reloadKey={notifyReload} />
+      ) : (
+        <>
+          {isAdmin && hub?.catalog_error && (
+            <p className="text-xs text-status-yellow">Plugins for the Hub can&apos;t be listed right now: {hub.catalog_error}</p>
+          )}
+          {shownHub.length + shownApps.length === 0 ? (
+            <div className="text-sm text-text-secondary text-center py-10">
+              Nothing installed yet. <button className="text-accent hover:underline" onClick={() => showTab('browse')}>Browse plugins</button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <HubPluginCards plugins={shownHub} onChange={hubChanged} />
+              {appCards(shownApps)}
+            </div>
+          )}
+        </>
       )}
 
       {form && (

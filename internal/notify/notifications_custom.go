@@ -218,8 +218,22 @@ func saveCustomNotificationTypes(db *gorm.DB, list []NotificationType) error {
 }
 
 // notificationCatalog returns every notification plugin: built-in, then custom.
+// PluginTypes are the channel types installed Hub plugins add; nil without a plugin manager.
+var PluginTypes func() []NotificationType
+
+// PluginType is a channel type whose alerts a Hub plugin delivers.
+func PluginType(id, name, description string, fields []NotificationField, send func(ctx context.Context, cfg map[string]string, ev Event) error) NotificationType {
+	return NotificationType{ID: "plugin-" + id, Name: name, Description: description, Fields: fields, Builtin: true,
+		send: func(ctx context.Context, _ *notifier, cfg map[string]string, ev Event) error {
+			return send(ctx, cfg, ev)
+		}}
+}
+
 func notificationCatalog(db *gorm.DB) []NotificationType {
 	out := append([]NotificationType(nil), builtinNotificationTypes...)
+	if PluginTypes != nil {
+		out = append(out, PluginTypes()...)
+	}
 	for _, t := range customNotificationTypes(db) {
 		if t.Request == nil {
 			continue
