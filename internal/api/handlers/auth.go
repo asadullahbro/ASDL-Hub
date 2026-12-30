@@ -9,19 +9,19 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/asdl/hub/internal/api/middleware"
+	"github.com/asdl/hub/internal/auth"
 	"github.com/asdl/hub/internal/models"
-	"github.com/asdl/hub/internal/services"
 )
 
 type AuthHandlers struct {
-	authService *services.AuthService
+	authService *auth.AuthService
 	limiter     *middleware.LoginLimiter
 	// CLI signs the command line in through the browser; set after the
 	// settings service exists.
-	CLI *services.CLIAuth
+	CLI *auth.CLIAuth
 }
 
-func NewAuthHandlers(authService *services.AuthService) *AuthHandlers {
+func NewAuthHandlers(authService *auth.AuthService) *AuthHandlers {
 	return &AuthHandlers{authService: authService, limiter: middleware.NewLoginLimiter()}
 }
 
@@ -47,8 +47,8 @@ func (h *AuthHandlers) Login(c *gin.Context) {
 		return
 	}
 
-	user, token, err := h.authService.Login(req.Username, req.Password, services.SessionOptions{Client: middleware.ClientOf(c), Remember: req.Remember})
-	if errors.Is(err, services.ErrTwoFactorRequired) {
+	user, token, err := h.authService.Login(req.Username, req.Password, auth.SessionOptions{Client: middleware.ClientOf(c), Remember: req.Remember})
+	if errors.Is(err, auth.ErrTwoFactorRequired) {
 		// Right password; a code is still needed. This counts neither as a
 		// failure nor as a success for the limiter.
 		mfa, err := h.authService.MFAToken(user)

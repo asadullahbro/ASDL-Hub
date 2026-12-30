@@ -7,14 +7,14 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/asdl/hub/internal/auth"
 	"github.com/asdl/hub/internal/models"
-	"github.com/asdl/hub/internal/services"
 )
 
 func internalRouter() *gin.Engine {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
-	r.Use(Auth(&services.AuthService{}))
+	r.Use(Auth(&auth.AuthService{}))
 	r.GET("/read", func(c *gin.Context) { c.String(200, "ok") })
 	r.GET("/admin", RequireRole(models.RoleAdmin), func(c *gin.Context) { c.String(200, "ok") })
 	return r

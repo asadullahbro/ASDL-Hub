@@ -7,16 +7,16 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/asdl/hub/internal/auth"
 	"github.com/asdl/hub/internal/models"
-	"github.com/asdl/hub/internal/services"
 )
 
 // ClientOf is the address and browser a request comes from.
-func ClientOf(c *gin.Context) services.Client {
-	return services.Client{IP: c.ClientIP(), UserAgent: c.Request.UserAgent()}
+func ClientOf(c *gin.Context) auth.Client {
+	return auth.Client{IP: c.ClientIP(), UserAgent: c.Request.UserAgent()}
 }
 
-func Auth(authService *services.AuthService) gin.HandlerFunc {
+func Auth(authService *auth.AuthService) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if u := internalCaller(c); u != nil {
 			c.Set("user", u)
@@ -37,7 +37,7 @@ func Auth(authService *services.AuthService) gin.HandlerFunc {
 		// any site, so a cookie login may only change things when the request
 		// comes from the dashboard itself.
 		if viaCookie && !safeMethod(c.Request.Method) {
-			if !services.SameOrigin(c.Request) || (c.GetHeader("Origin") == "" && c.GetHeader("X-Requested-With") == "") {
+			if !auth.SameOrigin(c.Request) || (c.GetHeader("Origin") == "" && c.GetHeader("X-Requested-With") == "") {
 				c.JSON(http.StatusForbidden, gin.H{"error": "cross-site request refused"})
 				c.Abort()
 				return
@@ -49,8 +49,8 @@ func Auth(authService *services.AuthService) gin.HandlerFunc {
 			// Say why (revoked, expired, ended...), and mark the answer so
 			// the dashboard knows to send the user to sign in rather than
 			// keep asking with a token that won't work again.
-			msg := services.ErrTokenInvalid.Error()
-			for _, known := range services.TokenErrors {
+			msg := auth.ErrTokenInvalid.Error()
+			for _, known := range auth.TokenErrors {
 				if errors.Is(err, known) {
 					msg = known.Error()
 				}

@@ -21,14 +21,22 @@ import (
 	"github.com/joho/godotenv"
 	"golang.org/x/term"
 
+	"github.com/asdl/hub/internal/advice"
 	"github.com/asdl/hub/internal/api/handlers"
 	"github.com/asdl/hub/internal/api/middleware"
+	"github.com/asdl/hub/internal/auth"
 	"github.com/asdl/hub/internal/cli"
 	"github.com/asdl/hub/internal/db"
 	"github.com/asdl/hub/internal/embeddedpg"
 	"github.com/asdl/hub/internal/mcp"
 	"github.com/asdl/hub/internal/models"
-	"github.com/asdl/hub/internal/services"
+	"github.com/asdl/hub/internal/nginx"
+	"github.com/asdl/hub/internal/nodes"
+	"github.com/asdl/hub/internal/notify"
+	"github.com/asdl/hub/internal/orchestrator"
+	"github.com/asdl/hub/internal/status"
+	"github.com/asdl/hub/internal/terminal"
+	"github.com/asdl/hub/internal/update"
 )
 
 type Config struct {
@@ -145,37 +153,37 @@ For the command line, run: asdl-hub help
 		log.Fatalf("Set JWT_SECRET or SECRETS_KEY: %v", err)
 	}
 	models.EncryptLegacySecrets(database)
-	authService := services.NewAuthService(database, jwtSecret)
+	authService := auth.NewAuthService(database, jwtSecret)
 	// sudo asdl-hub <command> on this server uses this token.
 	authService.StartCLIToken(cli.LocalTokenFile)
 	authHandlers := handlers.NewAuthHandlers(authService)
 
 	// github handler
-	deployer := services.NewDeployer(database)
+	deployer := orchestrator.NewDeployer(database)
 	deployHandler := handlers.NewDeployHandler(database, cfg.Server.HubURL, deployer)
 
 	// Node service — manages node registration, heartbeats, and offline detection
-	nodeService := services.NewNodeService(database)
-	adviceService := services.NewAdviceService(database)
+	nodeService := nodes.NewNodeService(database)
+	adviceService := advice.NewAdviceService(database)
 	nodeService.StartOfflineSweeper()
 	adviceService.StartWatcher()
 	nodeService.StartHeartbeatTrimmer()
-	nodeOps := services.NewNodeOpsService(database, deployer)
+	nodeOps := orchestrator.NewNodeOpsService(database, deployer)
 
 	// Nginx service — generates and reloads nginx config from running projects
-	nginxService := services.NewNginxService(database)
+	nginxService := nginx.NewNginxService(database)
 
 	// Job service — handles job queue (claim/complete lifecycle for agents)
-	jobService := services.NewJobService(database)
+	jobService := orchestrator.NewJobService(database)
 	jobService.StartStuckJobSweeper()
 
 	// Container service — manages raw container operations
-	containerService := services.NewContainerService(database)
+	containerService := orchestrator.NewContainerService(database)
 
 	// Project service — tracks running projects and their health state
-	projectService := services.NewProjectService(database, deployer)
+	projectService := orchestrator.NewProjectService(database, deployer)
 	projectService.RepairInvalidPorts()
-	pluginService := services.NewPluginService(database, projectService.RedeployProject)
+	pluginService := orchestrator.NewPluginService(database, projectService.RedeployProject)
 
 	// Plugin snapshots: copies of a plugin's data kept on the Hub, so it survives a node failing or a move.
 	// Nodes reach the Hub over the mesh (the routes are mesh-only), so the address is the Hub's mesh IP.
@@ -186,8 +194,8 @@ For the command line, run: asdl-hub help
 	if strings.EqualFold(os.Getenv("SNAPSHOTS"), "off") {
 		snapshotURL = ""
 	}
-	services.SetSnapshotHub(secretsKey, snapshotURL, int64(getEnvAsInt("SNAPSHOT_MAX_MB", 32))<<20, getEnvAsInt("SNAPSHOT_KEEP", 3))
-	snapshotService := services.NewSnapshotService(database, projectService.RedeployProject)
+	orchestrator.SetSnapshotHub(secretsKey, snapshotURL, int64(getEnvAsInt("SNAPSHOT_MAX_MB", 32))<<20, getEnvAsInt("SNAPSHOT_KEEP", 3))
+	snapshotService := orchestrator.NewSnapshotService(database, projectService.RedeployProject)
 	if snapshotURL != "" {
 		snapshotService.StartScheduler()
 	} else {
@@ -205,19 +213,19 @@ For the command line, run: asdl-hub help
 	pluginService.SetRoutesChangedHook(updateRoutes)
 
 	// Migration service — handles container migrations between nodes
-	migrationService := services.NewMigrationService(database, jobService, nginxService, deployer)
+	migrationService := orchestrator.NewMigrationService(database, jobService, nginxService, deployer)
 	migrationService.StartMigrationSweeper()
 
 	// Health service — periodic health checks with auto-failover on unhealthy projects
-	healthService := services.NewHealthService(database, migrationService, nginxService, deployer)
+	healthService := orchestrator.NewHealthService(database, migrationService, nginxService, deployer)
 	healthService.StartHealthChecker()
 
 	// Notifications — sends events (deploys, failovers, nodes going down)
 	// to Discord, Slack, Telegram, ntfy, email or webhooks
-	notificationService := services.NewNotificationService(database, cfg.Server.HubURL)
+	notificationService := notify.NewNotificationService(database, cfg.Server.HubURL)
 
-	updateService := services.NewUpdateService(Version)
-	updateService.SetInFlightJobs(func() int { return services.JobsInFlight(database) })
+	updateService := update.NewUpdateService(Version)
+	updateService.SetInFlightJobs(func() int { return orchestrator.JobsInFlight(database) })
 	updateService.Start()
 	log.Printf("ASDL Hub %s", Version)
 
@@ -226,20 +234,20 @@ For the command line, run: asdl-hub help
 	go updateRoutes()
 
 	// Settings service and handler
-	settingsService := services.NewSettingsService(database, authService, jwtSecret)
+	settingsService := auth.NewSettingsService(database, authService, jwtSecret)
 	settingsService.HashStoredTokens()
 	settingsHandlers := handlers.NewSettingsHandlers(settingsService)
-	placementHandlers := services.NewPlacementHandlers(database, migrationService)
-	statusService := services.NewStatusService(database)
-	authHandlers.CLI = services.NewCLIAuth(authService, settingsService)
+	placementHandlers := orchestrator.NewPlacementHandlers(database, migrationService)
+	statusService := status.NewStatusService(database)
+	authHandlers.CLI = auth.NewCLIAuth(authService, settingsService)
 
 	// enrollment and wireguard services
-	wireGuardService := services.NewWireGuardService(database)
-	enrollmentService := services.NewEnrollmentService(database, wireGuardService, jwtSecret, cfg.Server.Port)
+	wireGuardService := nodes.NewWireGuardService(database)
+	enrollmentService := nodes.NewEnrollmentService(database, wireGuardService, jwtSecret, cfg.Server.Port)
 	enrollmentHandlers := handlers.NewEnrollmentHandlers(enrollmentService, wireGuardService)
 
 	// terminal service and handlers
-	terminalService := services.NewTerminalService(database, enrollmentService)
+	terminalService := terminal.NewTerminalService(database, enrollmentService)
 	terminalHandlers := handlers.NewTerminalHandlers(terminalService, authService)
 	// Start the migration enforcer goroutine
 	go func() {
@@ -277,7 +285,7 @@ For the command line, run: asdl-hub help
 	// CORS middleware — reflect only allow-listed origins. "*" combined with
 	// credentials is rejected by browsers anyway and defeats the point of CORS.
 	allowedOrigins := getEnvAsStringSlice("CORS_ALLOWED_ORIGINS", []string{"http://localhost:3000"})
-	services.SetAllowedOrigins(allowedOrigins)
+	auth.SetAllowedOrigins(allowedOrigins)
 	router.Use(func(c *gin.Context) {
 		origin := c.GetHeader("Origin")
 		for _, allowed := range allowedOrigins {
@@ -382,7 +390,7 @@ For the command line, run: asdl-hub help
 			mesh.POST("/snapshots/:project/:plugin", snapshotService.Upload)
 			mesh.GET("/snapshots/:project/:plugin/meta", snapshotService.Meta)
 			mesh.GET("/snapshots/:project/:plugin/latest", snapshotService.Latest)
-			mesh.GET("/moves/:move/resume-ok", services.NewMoveService(database).ResumeOK)
+			mesh.GET("/moves/:move/resume-ok", orchestrator.NewMoveService(database).ResumeOK)
 		}
 
 		public.GET("/status/apps", statusService.Public)

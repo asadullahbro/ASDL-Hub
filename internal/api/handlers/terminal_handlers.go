@@ -11,23 +11,24 @@ import (
 	"github.com/gorilla/websocket"
 
 	"github.com/asdl/hub/internal/api/middleware"
+	"github.com/asdl/hub/internal/auth"
 	"github.com/asdl/hub/internal/models"
-	"github.com/asdl/hub/internal/services"
+	"github.com/asdl/hub/internal/terminal"
 )
 
 type TerminalHandlers struct {
-	terminal *services.TerminalService
-	auth     *services.AuthService
+	terminal *terminal.TerminalService
+	auth     *auth.AuthService
 }
 
-func NewTerminalHandlers(t *services.TerminalService, auth *services.AuthService) *TerminalHandlers {
+func NewTerminalHandlers(t *terminal.TerminalService, auth *auth.AuthService) *TerminalHandlers {
 	return &TerminalHandlers{terminal: t, auth: auth}
 }
 
 var upgrader = websocket.Upgrader{
 	// The login cookie rides along on a WebSocket from any site, so only
 	// pages of the Hub itself may open one.
-	CheckOrigin:     services.SameOrigin,
+	CheckOrigin:     auth.SameOrigin,
 	ReadBufferSize:  1024,
 	WriteBufferSize: 1024,
 }

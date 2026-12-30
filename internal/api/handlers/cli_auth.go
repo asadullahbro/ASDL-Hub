@@ -5,7 +5,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/asdl/hub/internal/services"
+	"github.com/asdl/hub/internal/auth"
 )
 
 // CLIStart handles POST /auth/cli/start (no sign-in): the command line asks
@@ -21,10 +21,10 @@ func (h *AuthHandlers) CLIStart(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{
-		"code":        services.FormatCLICode(code),
+		"code":        auth.FormatCLICode(code),
 		"poll_secret": secret,
 		"expires_in":  300,
-		"path":        "/authorize?code=" + services.FormatCLICode(code),
+		"path":        "/authorize?code=" + auth.FormatCLICode(code),
 	})
 }
 

@@ -7,7 +7,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/asdl/hub/internal/api/middleware"
-	"github.com/asdl/hub/internal/services"
+	"github.com/asdl/hub/internal/auth"
 )
 
 func currentSessionID(c *gin.Context) string {
@@ -112,7 +112,7 @@ func (h *AuthHandlers) PasskeyLoginFinish(c *gin.Context) {
 		return
 	}
 	user, token, err := h.authService.FinishPasskeyLogin(req.Ceremony, req.Credential,
-		services.SessionOptions{Client: middleware.ClientOf(c), Remember: req.Remember})
+		auth.SessionOptions{Client: middleware.ClientOf(c), Remember: req.Remember})
 	if err != nil {
 		h.limiter.Failed(c.ClientIP(), passkeyLimitKey(c))
 		c.JSON(http.StatusUnauthorized, gin.H{"error": err.Error()})

@@ -15,16 +15,16 @@ import (
 
 	githuboidc "github.com/asdl/hub/internal/github"
 	"github.com/asdl/hub/internal/models"
-	"github.com/asdl/hub/internal/services"
+	"github.com/asdl/hub/internal/orchestrator"
 )
 
 type DeployHandler struct {
 	db       *gorm.DB
 	verifier *githuboidc.OIDCVerifier
-	deployer *services.Deployer
+	deployer *orchestrator.Deployer
 }
 
-func NewDeployHandler(db *gorm.DB, hubAudience string, deployer *services.Deployer) *DeployHandler {
+func NewDeployHandler(db *gorm.DB, hubAudience string, deployer *orchestrator.Deployer) *DeployHandler {
 	return &DeployHandler{
 		db:       db,
 		verifier: githuboidc.NewOIDCVerifier(hubAudience),
@@ -131,8 +131,8 @@ func (h *DeployHandler) Deploy(c *gin.Context) {
 		return
 	}
 
-	job, _, err := h.deployer.Dispatch(project, node, req.Image, services.DeployMeta{
-		Trigger:    services.TriggerCI,
+	job, _, err := h.deployer.Dispatch(project, node, req.Image, orchestrator.DeployMeta{
+		Trigger:    orchestrator.TriggerCI,
 		Repository: claims.Repository,
 		Branch:     claims.Ref,
 		Commit:     claims.SHA,
@@ -220,8 +220,8 @@ func (h *DeployHandler) targetNode(project *models.Project) (*models.Node, error
 }
 
 func (h *DeployHandler) bestNode(project *models.Project) (*models.Node, error) {
-	if services.IsBalanced(h.db) {
-		if n := services.BalancedNode(h.db, project); n != nil {
+	if orchestrator.IsBalanced(h.db) {
+		if n := orchestrator.BalancedNode(h.db, project); n != nil {
 			return n, nil
 		}
 		return nil, fmt.Errorf("no online nodes available")
@@ -242,7 +242,7 @@ func (h *DeployHandler) bestNode(project *models.Project) (*models.Node, error) 
 		}
 	}
 	if len(nodes) > 0 {
-		return nil, fmt.Errorf("%s", services.NoCompatibleNodeMessage(project))
+		return nil, fmt.Errorf("%s", orchestrator.NoCompatibleNodeMessage(project))
 	}
 	return nil, fmt.Errorf("no online nodes available")
 }

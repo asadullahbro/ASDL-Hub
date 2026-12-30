@@ -7,15 +7,15 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/asdl/hub/internal/models"
-	"github.com/asdl/hub/internal/services"
+	"github.com/asdl/hub/internal/nodes"
 )
 
 type EnrollmentHandlers struct {
-	enrollment *services.EnrollmentService
-	wg         *services.WireGuardService
+	enrollment *nodes.EnrollmentService
+	wg         *nodes.WireGuardService
 }
 
-func NewEnrollmentHandlers(e *services.EnrollmentService, wg *services.WireGuardService) *EnrollmentHandlers {
+func NewEnrollmentHandlers(e *nodes.EnrollmentService, wg *nodes.WireGuardService) *EnrollmentHandlers {
 	return &EnrollmentHandlers{enrollment: e, wg: wg}
 }
 
@@ -55,7 +55,7 @@ func (h *EnrollmentHandlers) RevokeToken(c *gin.Context) {
 }
 
 func (h *EnrollmentHandlers) Enroll(c *gin.Context) {
-	var req services.EnrollRequest
+	var req nodes.EnrollRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
@@ -63,7 +63,7 @@ func (h *EnrollmentHandlers) Enroll(c *gin.Context) {
 	resp, err := h.enrollment.Enroll(req)
 	if err != nil {
 		status := http.StatusInternalServerError
-		if errors.Is(err, services.ErrInvalidEnrollmentToken) {
+		if errors.Is(err, nodes.ErrInvalidEnrollmentToken) {
 			status = http.StatusBadRequest
 		}
 		c.JSON(status, gin.H{"error": err.Error()})
@@ -105,7 +105,7 @@ func (h *EnrollmentHandlers) Rollback(c *gin.Context) {
 		return
 	}
 	if err := h.enrollment.Rollback(nodeID, c.GetHeader("X-Enrollment-Token")); err != nil {
-		if errors.Is(err, services.ErrRollbackDenied) {
+		if errors.Is(err, nodes.ErrRollbackDenied) {
 			c.JSON(403, gin.H{"error": err.Error()})
 			return
 		}

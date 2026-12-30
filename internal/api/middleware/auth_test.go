@@ -8,8 +8,8 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/asdl/hub/internal/auth"
 	"github.com/asdl/hub/internal/models"
-	"github.com/asdl/hub/internal/services"
 	"github.com/asdl/hub/internal/testutil"
 )
 
@@ -18,16 +18,16 @@ import (
 func TestAuth_SaysWhyATokenWasRefused(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	db := testutil.NewDB(t, &models.User{}, &models.PermanentToken{}, &models.Session{}, &models.Passkey{})
-	auth := services.NewAuthService(db, "test-secret")
-	settings := services.NewSettingsService(db, auth, "test-secret")
+	authSvc := auth.NewAuthService(db, "test-secret")
+	settings := auth.NewSettingsService(db, authSvc, "test-secret")
 	db.Create(&models.User{ID: "u1", Username: "alice", Role: models.RoleAdmin})
-	token, pt, err := settings.GeneratePermanentToken("ci", "u1", services.ScopeAdmin)
+	token, pt, err := settings.GeneratePermanentToken("ci", "u1", auth.ScopeAdmin)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	r := gin.New()
-	r.GET("/me", Auth(auth), func(c *gin.Context) { c.Status(http.StatusOK) })
+	r.GET("/me", Auth(authSvc), func(c *gin.Context) { c.Status(http.StatusOK) })
 	call := func(tok string) (int, map[string]interface{}) {
 		w := httptest.NewRecorder()
 		req := httptest.NewRequest("GET", "/me", nil)
@@ -61,16 +61,16 @@ func TestAuth_SaysWhyATokenWasRefused(t *testing.T) {
 func TestAuth_CookieLoginRefusesCrossSiteWrites(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	db := testutil.NewDB(t, &models.User{}, &models.PermanentToken{}, &models.Session{}, &models.Passkey{})
-	auth := services.NewAuthService(db, "test-secret")
-	settings := services.NewSettingsService(db, auth, "test-secret")
+	authSvc := auth.NewAuthService(db, "test-secret")
+	settings := auth.NewSettingsService(db, authSvc, "test-secret")
 	db.Create(&models.User{ID: "u1", Username: "alice", Role: models.RoleAdmin})
-	token, _, err := settings.GeneratePermanentToken("ci", "u1", services.ScopeAdmin)
+	token, _, err := settings.GeneratePermanentToken("ci", "u1", auth.ScopeAdmin)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	r := gin.New()
-	r.Use(Auth(auth))
+	r.Use(Auth(authSvc))
 	r.GET("/x", func(c *gin.Context) { c.Status(http.StatusOK) })
 	r.POST("/x", func(c *gin.Context) { c.Status(http.StatusOK) })
 
@@ -114,12 +114,12 @@ func TestAuth_CookieLoginRefusesCrossSiteWrites(t *testing.T) {
 func TestAuth_ScopedTokenIsHeldToItsScope(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	db := testutil.NewDB(t, &models.User{}, &models.PermanentToken{}, &models.Session{}, &models.Passkey{})
-	auth := services.NewAuthService(db, "test-secret")
-	settings := services.NewSettingsService(db, auth, "test-secret")
+	authSvc := auth.NewAuthService(db, "test-secret")
+	settings := auth.NewSettingsService(db, authSvc, "test-secret")
 	db.Create(&models.User{ID: "u1", Username: "alice", Role: models.RoleAdmin})
 
 	r := gin.New()
-	r.Use(Auth(auth))
+	r.Use(Auth(authSvc))
 	ok := func(c *gin.Context) { c.Status(http.StatusOK) }
 	r.GET("/apps", ok)
 	r.POST("/apps/redeploy", RequireRole(models.RoleAdmin, models.RoleOperator), ok)
@@ -140,12 +140,12 @@ func TestAuth_ScopedTokenIsHeldToItsScope(t *testing.T) {
 		scope, method, path string
 		want                int
 	}{
-		{services.ScopeRead, "GET", "/apps", 200},
-		{services.ScopeRead, "POST", "/apps/redeploy", 403},
-		{services.ScopeRead, "GET", "/settings/tokens", 403},
-		{services.ScopeOperate, "POST", "/apps/redeploy", 200},
-		{services.ScopeOperate, "GET", "/settings/tokens", 403},
-		{services.ScopeAdmin, "GET", "/settings/tokens", 200},
+		{auth.ScopeRead, "GET", "/apps", 200},
+		{auth.ScopeRead, "POST", "/apps/redeploy", 403},
+		{auth.ScopeRead, "GET", "/settings/tokens", 403},
+		{auth.ScopeOperate, "POST", "/apps/redeploy", 200},
+		{auth.ScopeOperate, "GET", "/settings/tokens", 403},
+		{auth.ScopeAdmin, "GET", "/settings/tokens", 200},
 	}
 	for _, c := range cases {
 		if got := status(c.scope, c.method, c.path); got != c.want {

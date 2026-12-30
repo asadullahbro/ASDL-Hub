@@ -5,15 +5,15 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/asdl/hub/internal/auth"
 	"github.com/asdl/hub/internal/models"
-	"github.com/asdl/hub/internal/services"
 )
 
 type SettingsHandlers struct {
-	settings *services.SettingsService
+	settings *auth.SettingsService
 }
 
-func NewSettingsHandlers(s *services.SettingsService) *SettingsHandlers {
+func NewSettingsHandlers(s *auth.SettingsService) *SettingsHandlers {
 	return &SettingsHandlers{settings: s}
 }
 
@@ -64,9 +64,9 @@ func (h *SettingsHandlers) GenerateToken(c *gin.Context) {
 		return
 	}
 	if req.Scope == "" {
-		req.Scope = services.ScopeAdmin
+		req.Scope = auth.ScopeAdmin
 	}
-	if !services.ValidScope(req.Scope) {
+	if !auth.ValidScope(req.Scope) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "scope must be read, operate or admin"})
 		return
 	}

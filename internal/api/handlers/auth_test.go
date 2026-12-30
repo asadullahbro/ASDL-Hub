@@ -7,18 +7,19 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
-	"github.com/asdl/hub/internal/api/middleware"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/asdl/hub/internal/api/middleware"
+
 	"github.com/gin-gonic/gin"
 	"golang.org/x/crypto/bcrypt"
 
+	"github.com/asdl/hub/internal/auth"
 	"github.com/asdl/hub/internal/models"
-	"github.com/asdl/hub/internal/services"
 	"github.com/asdl/hub/internal/testutil"
 )
 
@@ -28,13 +29,13 @@ func loginRouter(t *testing.T) *gin.Engine {
 	return r
 }
 
-func loginRouterWithService(t *testing.T) (*gin.Engine, *services.AuthService) {
+func loginRouterWithService(t *testing.T) (*gin.Engine, *auth.AuthService) {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	db := testutil.NewDB(t, &models.User{}, &models.PermanentToken{}, &models.Session{}, &models.Passkey{})
 	hash, _ := bcrypt.GenerateFromPassword([]byte("correct-horse"), bcrypt.MinCost)
 	db.Create(&models.User{ID: "u1", Username: "alice", Email: "a@example.com", Password: string(hash), Role: models.RoleAdmin})
-	svc := services.NewAuthService(db, "secret")
+	svc := auth.NewAuthService(db, "secret")
 	h := NewAuthHandlers(svc)
 	r := gin.New()
 	r.POST("/login", h.Login)
@@ -152,9 +153,9 @@ func TestCLIBrowserLogin_OverHTTP(t *testing.T) {
 	db := testutil.NewDB(t, &models.User{}, &models.PermanentToken{}, &models.Session{}, &models.Passkey{})
 	admin := &models.User{ID: "a1", Username: "root", Email: "r@x", Password: "x", Role: models.RoleAdmin}
 	db.Create(admin)
-	auth := services.NewAuthService(db, "secret")
-	h := NewAuthHandlers(auth)
-	h.CLI = services.NewCLIAuth(auth, services.NewSettingsService(db, auth, "secret"))
+	authSvc := auth.NewAuthService(db, "secret")
+	h := NewAuthHandlers(authSvc)
+	h.CLI = auth.NewCLIAuth(authSvc, auth.NewSettingsService(db, authSvc, "secret"))
 
 	r := gin.New()
 	r.POST("/cli/start", h.CLIStart)

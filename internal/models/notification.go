@@ -11,7 +11,7 @@ type NotificationChannel struct {
 	// Config holds the channel's settings (webhook URL, token, ...); stored
 	// encrypted. Handlers mask the secret ones before returning them.
 	Config SecretEnvVars `gorm:"type:text" json:"-"`
-	// Events it receives; see services.NotificationEvents.
+	// Events it receives; see notify.NotificationEvents.
 	Events []string `gorm:"serializer:json;type:text" json:"events"`
 	// Projects limits app events to these project IDs; empty means all.
 	Projects   []string   `gorm:"serializer:json;type:text" json:"projects"`

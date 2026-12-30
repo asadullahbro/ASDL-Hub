@@ -10,8 +10,8 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 
 	"github.com/asdl/hub/internal/api/middleware"
+	"github.com/asdl/hub/internal/auth"
 	"github.com/asdl/hub/internal/models"
-	"github.com/asdl/hub/internal/services"
 	"github.com/asdl/hub/internal/testutil"
 )
 
@@ -48,7 +48,7 @@ func terminalStatus(t *testing.T, token string) int {
 	}
 
 	gin.SetMode(gin.TestMode)
-	h := NewTerminalHandlers(nil, services.NewAuthService(db, terminalTestSecret))
+	h := NewTerminalHandlers(nil, auth.NewAuthService(db, terminalTestSecret))
 	router := gin.New()
 	router.GET("/nodes/:id/terminal", h.Terminal)
 
