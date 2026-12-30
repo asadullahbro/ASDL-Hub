@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
 import { formatDistanceToNow } from 'date-fns';
 import { Camera, Download, RefreshCw, RotateCcw, Trash2 } from 'lucide-react';
 import { PageHeader } from '@/components/ui/PageHeader';
@@ -87,7 +88,7 @@ export default function SnapshotsPage() {
       {notice && <div className="rounded-md border border-status-green/30 bg-status-green/10 px-4 py-3 text-sm text-status-green">{notice}</div>}
       {hubOff && (
         <div className="rounded-md border border-status-yellow/30 bg-status-yellow/10 px-4 py-3 text-sm text-status-yellow">
-          Snapshots are switched off on this Hub. Set <code>WG_HUB_IP</code> or <code>SNAPSHOT_URL</code> in its settings (<code>asdl-hub config set</code>) and restart it.
+          Snapshots are off on this Hub. An admin can turn them on under <Link className="underline" href="/plugins">Plugins</Link>.
         </div>
       )}
       {behind > 0 && (
@@ -131,7 +132,7 @@ export default function SnapshotsPage() {
                       pl.snapshots ? (
                         <Button variant="ghost" onClick={() => setDisable({ app, plugin: pl, deleteData: false })}>Turn off</Button>
                       ) : (
-                        <Button variant="primary" onClick={() => setEnable({ app, plugin: pl, minutes: '5' })}>Turn on</Button>
+                        <Button variant="primary" disabled={hubOff} onClick={() => setEnable({ app, plugin: pl, minutes: '5' })}>Turn on</Button>
                       )
                     )}
                   </>

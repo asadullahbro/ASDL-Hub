@@ -9,8 +9,10 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/asdl/hub/internal/nodes"
@@ -60,7 +62,52 @@ func SetSnapshotHub(secret, url string, maxBytes int64, keep int) {
 	snapshotHub.Secret, snapshotHub.URL, snapshotHub.MaxBytes, snapshotHub.Keep = secret, strings.TrimRight(url, "/"), maxBytes, keep
 }
 
-func snapshotsEnabled() bool { return snapshotHub.URL != "" && snapshotHub.Secret != "" }
+// snapshotsOff is set while the Snapshots plugin isn't installed or is turned off.
+var snapshotsOff atomic.Bool
+
+// SwitchSnapshots turns snapshots on or off (they also need SetSnapshotHub).
+func SwitchSnapshots(on bool) { snapshotsOff.Store(!on) }
+
+// SnapshotsConfigured reports whether nodes can reach the Hub to send snapshots. Resuming a move needs only this.
+func SnapshotsConfigured() bool { return snapshotHub.URL != "" && snapshotHub.Secret != "" }
+
+func snapshotsEnabled() bool { return SnapshotsConfigured() && !snapshotsOff.Load() }
+
+// checkSnapshotsOn refuses settings that count on snapshots while the Snapshots plugin is off: the app would look
+// protected without being so.
+func checkSnapshotsOn(m PluginManifest, project *models.Project, vars []models.EnvVar) error {
+	if snapshotsOff.Load() && m.Resolve(project, vars).Snapshot != nil {
+		return errors.New("snapshots are off on this Hub: an admin can install Snapshots on the Plugins page")
+	}
+	return nil
+}
+
+// SnapshotUsers names the apps that have snapshots on for one of their plugins.
+func SnapshotUsers(db *gorm.DB) ([]string, error) {
+	var projects []models.Project
+	if err := db.Where("id IN (?)", db.Model(&models.ProjectPlugin{}).Select("project_id")).Order("name").Find(&projects).Error; err != nil {
+		return nil, err
+	}
+	var names []string
+	for i := range projects {
+		var attached []models.ProjectPlugin
+		if err := db.Where("project_id = ?", projects[i].ID).Find(&attached).Error; err != nil {
+			return nil, err
+		}
+		if slices.ContainsFunc(attached, func(a models.ProjectPlugin) bool { v := toValues(a.Vars); return persistOn(v) && snapshotOn(v) }) {
+			names = append(names, projects[i].Name)
+		}
+	}
+	return names, nil
+}
+
+func toValues(vars []models.EnvVar) map[string]string {
+	out := make(map[string]string, len(vars))
+	for _, v := range vars {
+		out[v.Key] = v.Value
+	}
+	return out
+}
 
 // SnapshotToken is what a node presents to upload or download one plugin's snapshots. It only ever travels in
 // that project's own jobs (whose environment is encrypted at rest), and only works for that project and plugin.

@@ -1,9 +1,10 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import Link from 'next/link';
 import { useAuth } from '../providers/AuthProvider';
+import { PAGES_CHANGED, hubPluginApi } from '@/lib/hubPlugins';
 import {
   LayoutDashboard,
   Server,
@@ -20,7 +21,7 @@ import {
   Camera,
 } from 'lucide-react';
 
-const navigation: { name: string; href: string; icon: typeof Puzzle; adminOnly?: boolean }[] = [
+const navigation: { name: string; href: string; icon: typeof Puzzle; adminOnly?: boolean; plugin?: boolean }[] = [
   { name: 'Overview',    href: '/',           icon: LayoutDashboard },
   { name: 'Nodes',       href: '/nodes',      icon: Server },
   { name: 'Projects',    href: '/projects',   icon: Box },
@@ -29,7 +30,7 @@ const navigation: { name: string; href: string; icon: typeof Puzzle; adminOnly?:
   { name: 'Health',      href: '/health',     icon: Heart },
   { name: 'GitHub', href: '/github', icon: Github },
   { name: 'Plugins', href: '/plugins', icon: Puzzle },
-  { name: 'Snapshots', href: '/snapshots', icon: Camera },
+  { name: 'Snapshots', href: '/snapshots', icon: Camera, plugin: true }, // only while that plugin is on
 ];
 
 const bottom = [
@@ -40,6 +41,15 @@ export function Sidebar() {
   const pathname = usePathname();
   const { logout, user } = useAuth();
   const [isOpen, setIsOpen] = useState(false);
+  const [pages, setPages] = useState<string[]>([]);
+
+  useEffect(() => {
+    if (!user) return;
+    const load = () => hubPluginApi.pages().then(r => setPages(r.pages)).catch(() => {});
+    load();
+    window.addEventListener(PAGES_CHANGED, load);
+    return () => window.removeEventListener(PAGES_CHANGED, load);
+  }, [user]);
 
   return (
     <>
@@ -91,7 +101,7 @@ export function Sidebar() {
           <p className="px-3 pb-1.5 text-[11px] uppercase tracking-wider text-text-muted">
             Main
           </p>
-          {navigation.filter(item => !item.adminOnly || user?.role === 'admin').map((item) => {
+          {navigation.filter(item => (!item.adminOnly || user?.role === 'admin') && (!item.plugin || pages.includes(item.href))).map((item) => {
             const isActive = item.href === '/' ? pathname === '/' : pathname.startsWith(item.href);
             const Icon = item.icon;
             return (

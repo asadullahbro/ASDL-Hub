@@ -35,6 +35,7 @@ import (
 	"github.com/asdl/hub/internal/nodes"
 	"github.com/asdl/hub/internal/notify"
 	"github.com/asdl/hub/internal/orchestrator"
+	"github.com/asdl/hub/internal/pluginsdk"
 	"github.com/asdl/hub/internal/status"
 	"github.com/asdl/hub/internal/terminal"
 	"github.com/asdl/hub/internal/update"
@@ -461,6 +462,21 @@ For the command line, run: asdl-hub help
 			}
 			return mcpServer.Call(caller, tool, args)
 		})
+	// Moves and failover save and restore data through snapshots, so their code stays in the Hub.
+	hubPlugins.AddBuiltin(hubplugins.Builtin{
+		Manifest: pluginsdk.Manifest{ID: "snapshots", Name: "Snapshots", Version: "1.0.0", API: pluginsdk.API,
+			Description: "Copies of an app plugin's data (like Redis) kept on the Hub, put back when a node fails or the app moves."},
+		Page:       "/snapshots",
+		RemoveNote: "Copies that are already stored are kept.",
+		Unavailable: func() string {
+			if orchestrator.SnapshotsConfigured() {
+				return ""
+			}
+			return "Nodes can't send snapshots to this Hub yet: set WG_HUB_IP or SNAPSHOT_URL and restart it."
+		},
+		UsedBy: func() ([]string, error) { return orchestrator.SnapshotUsers(database) },
+		Set:    orchestrator.SwitchSnapshots,
+	})
 	notify.PluginTypes = hubPlugins.Channels
 	go hubPlugins.StartAll()
 	router.Any(hubplugins.PublicPath, hubPlugins.Public)
@@ -775,6 +791,7 @@ echo "Agent updated successfully"
 		protected.DELETE("/projects/:id/snapshots/:snapshot", middleware.RequireRole(models.RoleAdmin, models.RoleOperator), snapshotService.Delete)
 		protected.GET("/projects/:id/snapshots/:snapshot/download", middleware.RequireRole(models.RoleAdmin, models.RoleOperator), snapshotService.Download)
 		protected.POST("/projects/:id/snapshots/:snapshot/restore", middleware.RequireRole(models.RoleAdmin, models.RoleOperator), snapshotService.Restore)
+		protected.GET("/hub-plugins/pages", hubPlugins.ListPages)
 		hubPluginRoutes := protected.Group("/hub-plugins")
 		hubPluginRoutes.Use(middleware.RequireRole(models.RoleAdmin))
 		{

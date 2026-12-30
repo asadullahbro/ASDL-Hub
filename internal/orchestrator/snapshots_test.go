@@ -569,3 +569,39 @@ exit 0
 	logged, _ := os.ReadFile(logFile)
 	return string(logged), string(out), err
 }
+
+func TestSnapshots_PluginOff(t *testing.T) {
+	e := newSnapEnv(t)
+	t.Cleanup(func() { SwitchSnapshots(true) })
+	if apps, err := SnapshotUsers(e.db); err != nil || len(apps) != 1 || apps[0] != "chat" {
+		t.Fatalf("users: %v %v", apps, err)
+	}
+	e.db.Where("1 = 1").Delete(&models.ProjectPlugin{})
+	if apps, err := SnapshotUsers(e.db); err != nil || len(apps) != 0 {
+		t.Fatalf("users: %v %v", apps, err)
+	}
+	SwitchSnapshots(false)
+	svc := NewPluginService(e.db, func(*models.Project) error { return nil })
+	attach := func(snapshot string) int {
+		c, w := testutil.NewContext("POST", "/", `{"plugin_id":"redis","vars":[{"key":"persist","value":"on"},{"key":"snapshot","value":"`+snapshot+`"}]}`)
+		c.Params = gin.Params{{Key: "id", Value: "p1"}}
+		svc.Attach(c)
+		return w.Code
+	}
+	if code := attach("on"); code != http.StatusConflict {
+		t.Errorf("snapshots turned on while the plugin is off: %d", code)
+	}
+	if code := attach("off"); code != http.StatusCreated {
+		t.Errorf("attaching without snapshots: %d", code)
+	}
+	c, w := testutil.NewContext("PUT", "/", `{"vars":[{"key":"snapshot","value":"on"}]}`)
+	c.Params = gin.Params{{Key: "id", Value: "p1"}, {Key: "plugin", Value: "redis"}}
+	svc.Update(c)
+	if w.Code != http.StatusConflict {
+		t.Errorf("snapshots turned on later while the plugin is off: %d", w.Code)
+	}
+	// A move that began before still gets an answer about resuming (here: a bad token, not "not set up").
+	if code, _, _ := e.do("GET", "/api/v1/moves/m1/resume-ok", "x", nil); code != http.StatusUnauthorized {
+		t.Errorf("resume-ok: %d", code)
+	}
+}

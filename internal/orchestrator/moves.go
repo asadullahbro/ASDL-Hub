@@ -422,7 +422,7 @@ func NewMoveService(db *gorm.DB) *MoveService { return &MoveService{db: db} }
 // ResumeOK handles GET /moves/:move/resume-ok. A resume job calls it right before it starts the source, and
 // proceeds only on 200: the move must be waiting to resume, on that source, with no newer deploy since.
 func (s *MoveService) ResumeOK(c *gin.Context) {
-	if !snapshotsEnabled() {
+	if !SnapshotsConfigured() {
 		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "not set up"})
 		return
 	}

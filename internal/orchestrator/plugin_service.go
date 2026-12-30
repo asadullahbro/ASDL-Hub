@@ -246,6 +246,10 @@ func (s *PluginService) Attach(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
+	if err := checkSnapshotsOn(m, &project, vars); err != nil {
+		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
+		return
+	}
 	if err := s.checkRoute(m, req.Domain, req.RoutePath, ""); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
@@ -309,6 +313,10 @@ func (s *PluginService) Update(c *gin.Context) {
 		vars, err := m.FillVars(given)
 		if err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+		if err := checkSnapshotsOn(m, &project, vars); err != nil {
+			c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
 			return
 		}
 		pp.Vars = vars

@@ -40,6 +40,7 @@ type Manager struct {
 	call       Call
 	web        *http.Client
 	hurry      time.Duration // divides the wait before a restart; more than 1 in tests
+	builtins   []Builtin     // set before the Hub serves anything
 
 	change sync.Mutex // one install, update, removal or settings change at a time
 
@@ -90,7 +91,7 @@ func (m *Manager) StartAll() {
 		}
 	}
 	for _, rec := range list {
-		if rec.Enabled {
+		if rec.Enabled && m.builtin(rec.ID) == nil {
 			m.start(&rec, true)
 		}
 	}
@@ -142,6 +143,9 @@ func (m *Manager) install(ctx context.Context, id string) error {
 	if m.load(id) != nil {
 		return errors.New("this plugin is already installed")
 	}
+	if b := m.builtin(id); b != nil {
+		return m.switchBuiltin(b, true)
+	}
 	e, err := m.find(ctx, id)
 	if err != nil {
 		return err
@@ -172,6 +176,9 @@ func (m *Manager) update(ctx context.Context, id string) error {
 	old := m.load(id)
 	if old == nil {
 		return errNotInstalled
+	}
+	if m.builtin(id) != nil {
+		return errors.New("this plugin updates with the Hub")
 	}
 	e, err := m.find(ctx, id)
 	if err != nil {
@@ -217,6 +224,9 @@ func (m *Manager) setEnabled(id string, on bool) error {
 	if rec == nil {
 		return errNotInstalled
 	}
+	if b := m.builtin(id); b != nil {
+		return m.switchBuiltin(b, on)
+	}
 	m.stop(id)
 	rec.Enabled = on
 	if err := m.db.Save(rec).Error; err != nil {
@@ -235,6 +245,9 @@ func (m *Manager) remove(ctx context.Context, id string) error {
 	rec := m.load(id)
 	if rec == nil {
 		return errNotInstalled
+	}
+	if b := m.builtin(id); b != nil {
+		return m.removeBuiltin(b)
 	}
 	p, _ := m.process(id)
 	if p == nil && len(rec.Settings) > 0 { // turned off, but it may have something to clean up

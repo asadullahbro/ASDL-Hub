@@ -1,7 +1,8 @@
 'use client';
 
 import { useState } from 'react';
-import { Download, Puzzle, Settings as SettingsIcon } from 'lucide-react';
+import Link from 'next/link';
+import { Camera, Download, Puzzle, Settings as SettingsIcon } from 'lucide-react';
 import { BRAND_PATHS, BrandIcon } from '@/components/plugins/BrandIcons';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -21,7 +22,7 @@ function PluginIcon({ id }: { id: string }) {
   const brand = BRAND_PATHS[id];
   return (
     <div className="h-9 w-9 rounded-md border border-border bg-surface-hover flex items-center justify-center flex-shrink-0 text-text-primary">
-      {brand ? <BrandIcon path={brand} className="h-5 w-5" /> : <Puzzle className="h-5 w-5" />}
+      {brand ? <BrandIcon path={brand} className="h-5 w-5" /> : id === 'snapshots' ? <Camera className="h-5 w-5" /> : <Puzzle className="h-5 w-5" />}
     </div>
   );
 }
@@ -119,6 +120,7 @@ export function HubPluginCards({ plugins, onChange }: { plugins: HubPlugin[]; on
                 {links.map(l => (
                   <span key={l.url}> · <a className="text-accent hover:underline" href={l.url} target="_blank" rel="noreferrer">{l.label}</a></span>
                 ))}
+                {p.page && <span> · <Link className="text-accent hover:underline" href={p.page}>Open</Link></span>}
               </p>
             )}
             {p.problem && (p.enabled || !p.installed) && <p className={`text-xs ${p.installed ? 'text-status-red' : 'text-status-yellow'}`}>{p.problem}</p>}
@@ -145,7 +147,7 @@ export function HubPluginCards({ plugins, onChange }: { plugins: HubPlugin[]; on
                   <Button variant="ghost" className="hover:text-status-red" disabled={!!busy} onClick={() => openDialog('remove', p)}>Remove</Button>
                 </>
               )}
-              <span className="text-xs text-text-muted ml-auto">{p.version}</span>
+              <span className="text-xs text-text-muted ml-auto">{p.builtin ? 'part of the Hub' : p.version}</span>
             </div>
           </div>
         );
@@ -171,7 +173,10 @@ export function HubPluginCards({ plugins, onChange }: { plugins: HubPlugin[]; on
             </>
           }
         >
-          {dialog.kind === 'install' && (
+          {dialog.kind === 'install' && current.builtin && (
+            <p className="text-xs text-text-secondary">This one is part of the Hub, so nothing is downloaded. It adds its own page to the menu.</p>
+          )}
+          {dialog.kind === 'install' && !current.builtin && (
             <>
               <p className="text-xs text-text-secondary">It is downloaded now and runs on the Hub&apos;s server. It will be able to:</p>
               <Access scopes={current.scopes ?? []} open={current.public} />
@@ -185,7 +190,7 @@ export function HubPluginCards({ plugins, onChange }: { plugins: HubPlugin[]; on
               </>
             ) : <p className="text-xs text-text-secondary">It stops for a moment. If the new version doesn&apos;t start, the current one is kept.</p>
           )}
-          {dialog.kind === 'remove' && <p className="text-xs text-text-secondary">Its program and its settings are deleted from the Hub.</p>}
+          {dialog.kind === 'remove' && <p className="text-xs text-text-secondary">{current.remove_note ?? 'Its program and its settings are deleted from the Hub.'}</p>}
           {dialog.kind === 'settings' && (
             <form className="space-y-4" onSubmit={e => { e.preventDefault(); if (!busy) run(current, () => hubPluginApi.save(current.id, values), `${current.name} saved.`); }}>
               {!current.info?.ready && !!current.setup?.length && (

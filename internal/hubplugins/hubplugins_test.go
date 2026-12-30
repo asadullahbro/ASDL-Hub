@@ -384,3 +384,83 @@ func TestCatalogProblems(t *testing.T) {
 		t.Errorf("without the internet the last list should stay: %v", l)
 	}
 }
+
+func TestBuiltin(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	on, apps, why, broken := true, []string{"chat"}, "", error(nil)
+	b := Builtin{Manifest: pluginsdk.Manifest{ID: "snaps", Name: "Snaps", Version: "1.0.0"}, Page: "/snaps",
+		Unavailable: func() string { return why }, UsedBy: func() ([]string, error) { return apps, broken }, Set: func(v bool) { on = v }}
+	restart := func() {
+		on = true
+		e.builtins = nil
+		e.AddBuiltin(b)
+		e.StartAll()
+	}
+
+	// A Hub that already used it keeps it, and can't lose it while an app depends on it.
+	restart()
+	if !on || !e.load("snaps").Enabled || len(e.Pages()) != 1 {
+		t.Fatal("an update switched off a feature in use")
+	}
+	if e.setEnabled("snaps", false) == nil || e.remove(ctx, "snaps") == nil || !on {
+		t.Fatal("it was switched off under an app")
+	}
+	broken = errors.New("database is busy")
+	if e.remove(ctx, "snaps") == nil || !on {
+		t.Fatal("it was removed without knowing who uses it")
+	}
+	broken, apps = nil, nil
+
+	// Unused, it can be removed; that lasts, and leaves the plugins folder alone.
+	if err := e.remove(ctx, "snaps"); err != nil || on || len(e.Pages()) != 0 {
+		t.Fatal(err, on)
+	}
+	restart()
+	if on || e.load("snaps") != nil {
+		t.Fatal("it came back after a restart")
+	}
+	if _, err := os.Stat(e.dir); err != nil {
+		t.Fatal(err)
+	}
+	broken = errors.New("database is busy")
+	restart()
+	if !on {
+		t.Fatal("it must stay on when the Hub can't tell whether it is used")
+	}
+	broken = nil
+	restart()
+
+	// Installing needs no catalog, but does need the Hub to be able to use it.
+	e.down = true
+	why = "no mesh"
+	if err := e.install(ctx, "snaps"); err == nil || on {
+		t.Fatal("installed though it can't work")
+	}
+	why = ""
+	if err := e.install(ctx, "snaps"); err != nil || !on {
+		t.Fatal(err, on)
+	}
+	if err := e.update(ctx, "snaps"); err == nil {
+		t.Fatal("a built-in plugin has no updates of its own")
+	}
+	if err := e.setEnabled("snaps", false); err != nil || on {
+		t.Fatal(err, on)
+	}
+	restart()
+	if on {
+		t.Fatal("turned off, it came back on after a restart")
+	}
+	n := 0
+	for _, v := range e.list(ctx, true)["plugins"].([]view) {
+		if v.ID == "snaps" {
+			n++
+			if !v.Builtin || !v.Installed || v.Running {
+				t.Errorf("view: %+v", v)
+			}
+		}
+	}
+	if n != 1 {
+		t.Errorf("listed %d times", n)
+	}
+}

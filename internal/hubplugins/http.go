@@ -29,6 +29,10 @@ type view struct {
 	NewScopes []string          `json:"new_scopes,omitempty"`
 	Values    map[string]string `json:"values,omitempty"`
 	Info      *pluginsdk.Info   `json:"info,omitempty"`
+	// These are for plugins that are part of the Hub.
+	Builtin    bool   `json:"builtin,omitempty"`
+	Page       string `json:"page,omitempty"`
+	RemoveNote string `json:"remove_note,omitempty"`
 }
 
 func (m *Manager) view(ctx context.Context, rec *models.HubPlugin) view {
@@ -62,7 +66,15 @@ func (m *Manager) view(ctx context.Context, rec *models.HubPlugin) view {
 func (m *Manager) list(ctx context.Context, refresh bool) gin.H {
 	entries, err := m.catalog(ctx, refresh)
 	out, seen := []view{}, map[string]int{}
+	for i := range m.builtins {
+		b := &m.builtins[i]
+		seen[b.ID] = len(out)
+		out = append(out, b.view(m.load(b.ID)))
+	}
 	for _, rec := range m.installed() {
+		if m.builtin(rec.ID) != nil {
+			continue
+		}
 		seen[rec.ID] = len(out)
 		out = append(out, m.view(ctx, &rec))
 	}
@@ -74,6 +86,9 @@ func (m *Manager) list(ctx context.Context, refresh bool) gin.H {
 			continue
 		}
 		v := &out[at]
+		if v.Builtin {
+			continue
+		}
 		if e.Version != v.Version && unsupported(e) == "" {
 			v.Update = e.Version
 			for _, s := range e.Scopes {
@@ -96,6 +111,9 @@ func (m *Manager) List(c *gin.Context) {
 	defer cancel()
 	c.JSON(http.StatusOK, m.list(ctx, c.Query("refresh") == "1"))
 }
+
+// ListPages handles GET /hub-plugins/pages: what the menu shows, for every role.
+func (m *Manager) ListPages(c *gin.Context) { c.JSON(http.StatusOK, gin.H{"pages": m.Pages()}) }
 
 // act runs one change and answers with the new list.
 func (m *Manager) act(c *gin.Context, work func(ctx context.Context, id string) error) {
