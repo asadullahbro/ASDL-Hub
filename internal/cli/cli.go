@@ -54,10 +54,10 @@ Nodes
                               1 to 8, 1 for one at a time, auto for its hardware's share
   node remove <node>          Forget a node for good (move its apps off first)
 
-Claude access (MCP)
+AI access (MCP)
   mcp scopes                  What each scope of an MCP token allows
   mcp token create <name> --scopes read,logs[,restart,deploy,maintenance,move]
-                              [--apps a,b] [--expires 30d]   Make a token for Claude (shown once)
+                              [--apps a,b] [--expires 30d]   Make a token for AI (shown once)
   mcp token list|revoke <name>
 
 Jobs and alerts

@@ -1,4 +1,4 @@
-// Package mcp is the Hub's MCP server: AI assistants (Claude) use it to look at the Hub and, if their token allows it,
+// Package mcp is the Hub's MCP server: AI assistants use it to look at the Hub and, if their token allows it,
 // restart, deploy or move apps. Each token carries scopes (and optionally a list of apps) chosen by the admin who made
 // it; a tool a token has no scope for is not even listed, and is refused if called anyway.
 package mcp

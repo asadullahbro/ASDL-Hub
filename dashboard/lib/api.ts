@@ -479,7 +479,7 @@ generateToken: (name: string, scope: TokenScope, password: string): Promise<{ to
 revokeToken: (id: string): Promise<{ revoked: boolean }> =>
   request(`/settings/tokens/${id}`, { method: 'DELETE' }),
 
-// MCP tokens (for Claude)
+// MCP tokens (for AI)
 listMCPTokens: (): Promise<{ tokens: MCPToken[]; scopes: MCPScope[] }> =>
   request('/mcp/tokens'),
 
