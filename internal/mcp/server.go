@@ -192,16 +192,7 @@ func (s *Server) one(who *Caller, m rpcMsg) gin.H {
 		if t == nil {
 			return rpcError(m.ID, -32602, "unknown tool: "+p.Name)
 		}
-		if !who.Has(t.scope) {
-			s.Logf("mcp token=%s tool=%s denied (no %s scope)", who.Name, t.name, t.scope)
-			return rpcResult(m.ID, toolText(true, "This token doesn't have the "+t.scope+" scope, so it can't use "+t.name+"."))
-		}
-		if !s.allow(who.Name) {
-			return rpcResult(m.ID, toolText(true, "Too many calls; wait a minute."))
-		}
-		cl := &call{s: s, who: who, args: p.Args}
-		res, err := t.run(cl)
-		s.Logf("mcp token=%s tool=%s app=%q ok=%v", who.Name, t.name, cl.app, err == nil)
+		res, err := s.Call(who, t.name, p.Args)
 		if err != nil {
 			return rpcResult(m.ID, toolText(true, err.Error()))
 		}
@@ -212,6 +203,25 @@ func (s *Server) one(who *Caller, m rpcMsg) gin.H {
 		return rpcResult(m.ID, toolText(false, string(b)))
 	}
 	return rpcError(m.ID, -32601, fmt.Sprintf("method not found: %s", m.Method))
+}
+
+// Call runs a tool for who, within its scopes and call limit. The Discord bot uses it too.
+func (s *Server) Call(who *Caller, name string, args map[string]any) (any, error) {
+	t := findTool(name)
+	if t == nil {
+		return nil, errors.New("unknown tool: " + name)
+	}
+	if !who.Has(t.scope) {
+		s.Logf("mcp token=%s tool=%s denied (no %s scope)", who.Name, t.name, t.scope)
+		return nil, errors.New("This token doesn't have the " + t.scope + " scope, so it can't use " + t.name + ".")
+	}
+	if !s.allow(who.Name) {
+		return nil, errors.New("Too many calls; wait a minute.")
+	}
+	cl := &call{s: s, who: who, args: args}
+	res, err := t.run(cl)
+	s.Logf("mcp token=%s tool=%s app=%q ok=%v", who.Name, t.name, cl.app, err == nil)
+	return res, err
 }
 
 func toolText(isErr bool, text string) gin.H {

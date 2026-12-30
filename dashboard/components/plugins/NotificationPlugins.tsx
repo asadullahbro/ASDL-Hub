@@ -16,6 +16,7 @@ import { Choice } from '@/components/ui/Tabs';
 // Brand marks where the service has one; generic icons otherwise.
 const LOOK: Record<string, { icon?: LucideIcon; brand?: string; color: string }> = {
   discord: { brand: BRAND_PATHS.discord, color: '#5865F2' },
+  'plugin-discord': { brand: BRAND_PATHS.discord, color: '#5865F2' },
   slack: { icon: Slack, color: '#4A154B' },
   telegram: { brand: BRAND_PATHS.telegram, color: '#26A5E4' },
   ntfy: { brand: BRAND_PATHS.ntfy, color: '#317F6F' },

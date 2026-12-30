@@ -86,7 +86,7 @@ export function forgetLegacyLogin() {
   }
 }
 
-async function request<T>(
+export async function request<T>(
   endpoint: string,
   options?: RequestInit
 ): Promise<T> {

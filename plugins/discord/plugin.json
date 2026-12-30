@@ -1,0 +1,36 @@
+{
+  "id": "discord",
+  "name": "Discord bot",
+  "description": "Check on apps, read logs, redeploy and roll back from Discord, with buttons on alerts. Answers are only visible to the person who asked.",
+  "version": "1.0.0",
+  "api": 1,
+  "scopes": ["read", "logs", "deploy"],
+  "public": true,
+  "setup": [
+    "Make a new application at https://discord.com/developers/applications. Don't reuse a bot you already run.",
+    "On its Bot page, choose Reset Token and copy the token.",
+    "In Discord, turn on Developer Mode (Settings → Advanced), then right-click your name → Copy User ID."
+  ],
+  "settings": [
+    { "key": "token", "label": "Bot token", "secret": true, "required": true },
+    {
+      "key": "allowed_users",
+      "label": "Who may use it (Discord user IDs, separated by commas)",
+      "placeholder": "123456789012345678",
+      "help": "These people can redeploy and roll back every app and read its logs, whatever their role on the Hub.",
+      "required": true
+    }
+  ],
+  "channel": {
+    "description": "Posts as your own Discord bot, with buttons to see logs, redeploy or roll back. Set the bot up on the Plugins page first.",
+    "fields": [
+      {
+        "key": "channel_id",
+        "label": "Channel ID",
+        "placeholder": "123456789012345678",
+        "help": "Turn on Developer Mode in Discord, then right-click the channel → Copy Channel ID. The bot must be able to post there.",
+        "required": true
+      }
+    ]
+  }
+}

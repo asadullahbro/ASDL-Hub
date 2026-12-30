@@ -78,6 +78,19 @@ jobs:
             -o "dist/asdl-hub-${GOOS}-${GOARCH}" \
             ./cmd/hub
 
+      # Plugins are not part of the Hub: each is a download of its own, listed in plugins.json.
+      - name: Build plugins
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          CGO_ENABLED: 0
+        run: |
+          mkdir -p release
+          for dir in plugins/*/; do
+            id=$(basename "$dir")
+            go build -trimpath -ldflags="-s -w" -o "release/asdl-plugin-${id}-${GOOS}-${GOARCH}" "./plugins/${id}"
+          done
+
       - name: Package release
         run: |
           VERSION="${GITHUB_REF_NAME:-dev}"
@@ -115,6 +128,7 @@ jobs:
           path: |
             release/*.tar.gz
             release/asdl-hub-linux-${{ matrix.goarch }}
+            release/asdl-plugin-*
 
       - name: Upload install script
         if: matrix.goarch == 'amd64'
@@ -209,9 +223,16 @@ jobs:
           grep -q "ASDL_VERSION=${GITHUB_REF_NAME}" release/install.sh
           grep -q "AsdlVersion = '${GITHUB_REF_NAME}'" release/install.ps1
 
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+
+      - name: Write the plugin catalog
+        run: go run ./cmd/plugincatalog plugins release > release/plugins.json
+
       - name: Generate checksums
         working-directory: release
-        run: sha256sum *.tar.gz asdl-hub-linux-* asdl-hub-darwin-* asdl-hub-windows-* install.sh install.ps1 migrate-to-embedded.sh > SHA256SUMS
+        run: sha256sum *.tar.gz asdl-hub-linux-* asdl-hub-darwin-* asdl-hub-windows-* asdl-plugin-* plugins.json install.sh install.ps1 migrate-to-embedded.sh > SHA256SUMS
 
       - name: Write release notes
         run: |
@@ -240,6 +261,8 @@ jobs:
             release/asdl-hub-linux-*
             release/asdl-hub-darwin-*
             release/asdl-hub-windows-*
+            release/asdl-plugin-*
+            release/plugins.json
             release/SHA256SUMS
             release/install.sh
             release/install.ps1
