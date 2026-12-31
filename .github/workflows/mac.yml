@@ -1,0 +1,43 @@
+name: Mac node
+on:
+  push:
+    branches: ["main", "mac-support"]
+    paths: ["static/agent_install_script.sh", "scripts/mac-test/**", "internal/nodes/agent_update*", ".github/workflows/mac.yml"]
+  workflow_dispatch:
+    inputs:
+      agent_ref:
+        description: Branch or tag of asdl-agent to test
+        default: main
+permissions:
+  contents: read
+jobs:
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+          - os: macos-15-intel
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: asadullahbro/asdl-agent
+          ref: ${{ inputs.agent_ref || (github.ref_name == 'mac-support' && 'mac-support') || 'main' }}
+          path: agent
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: The agent's own tests
+        run: cd agent && go vet ./... && go test ./...
+      - name: The update job's script
+        run: go test ./internal/nodes -run AgentUpdate
+      - name: Install and use it
+        # The latest release's version, so it doesn't replace itself with that one
+        run: |
+          TAG=$(curl -fsSL -H "Authorization: Bearer ${{ github.token }}" https://api.github.com/repos/asadullahbro/asdl-agent/releases/latest | jq -r .tag_name)
+          (cd agent && go build -ldflags "-X main.Version=$TAG" -o /tmp/asdl-agent-built ./cmd/agent)
+          scripts/mac-test/run.sh /tmp/asdl-agent-built

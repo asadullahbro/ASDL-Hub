@@ -6,11 +6,11 @@ HUB_URL="%s"
 
 # Derive a short slug from the hub URL for namespacing
 # e.g. https://hub.asdl.online -> hub-asdl-website
-HUB_SLUG=$(echo "$HUB_URL" | sed 's|https\?://||' | sed 's|/.*||' | sed 's|[^a-zA-Z0-9]|-|g' | tr '[:upper:]' '[:lower:]' | sed 's|-*$||' | cut -c1-15)
+HUB_SLUG=$(echo "$HUB_URL" | sed 's|^[a-zA-Z]*://||' | sed 's|/.*||' | sed 's|[^a-zA-Z0-9]|-|g' | tr '[:upper:]' '[:lower:]' | sed 's|-*$||' | cut -c1-15)
 
 AGENT_BIN="/usr/local/bin/asdl-agent-${HUB_SLUG}"
 AGENT_SERVICE="asdl-agent-${HUB_SLUG}"
-WG_IFACE="asdl-$(echo "$HUB_URL" | sed 's|https\?://||' | sed 's|/.*||' | sed 's|[^a-zA-Z0-9]|-|g' | tr '[:upper:]' '[:lower:]' | sed 's|-*$||' | cut -c1-10)"
+WG_IFACE="asdl-$(echo "$HUB_URL" | sed 's|^[a-zA-Z]*://||' | sed 's|/.*||' | sed 's|[^a-zA-Z0-9]|-|g' | tr '[:upper:]' '[:lower:]' | sed 's|-*$||' | cut -c1-10)"
 
 echo "╔══════════════════════════════════════╗"
 echo "║        ASDL Hub Node Enrollment      ║"
@@ -59,7 +59,7 @@ rollback() {
             sudo launchctl bootout "system/${PLIST_LABEL}" 2>/dev/null || true
             sudo rm -f "$PLIST_PATH"
 
-            sudo wg-quick down "/usr/local/etc/wireguard/${WG_IFACE}.conf" 2>/dev/null || true
+            sudo env PATH="$PATH" wg-quick down "/usr/local/etc/wireguard/${WG_IFACE}.conf" 2>/dev/null || true
             sudo rm -f "/usr/local/etc/wireguard/${WG_IFACE}.conf"
 
             sudo rm -f "$AGENT_BIN"
@@ -80,6 +80,13 @@ detect_os() {
 
     if [ "$ARCH" = "x86_64" ]; then ARCH="amd64"; fi
     if [ "$ARCH" = "aarch64" ]; then ARCH="arm64"; fi
+
+    if [ "$OS" = "darwin" ]; then
+        # An Intel shell on Apple Silicon says x86_64
+        if [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = "1" ]; then ARCH="arm64"; fi
+        # Where Homebrew puts wg, wg-quick and the newer bash wg-quick needs
+        export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+    fi
 
     HOSTNAME=$(hostname)
 
@@ -215,12 +222,15 @@ install_dependencies() {
                 echo "Homebrew required. Install from https://brew.sh"
                 exit 1
             fi
+            if ! docker info &>/dev/null && ! [ -d /Applications/Docker.app ] && ! command -v docker &>/dev/null; then
+                echo "   Docker isn't installed. This Mac can join, but runs no apps until it is: https://docs.docker.com/desktop/"
+            fi
             BREW_INSTALL=()
             command -v wg   &>/dev/null || BREW_INSTALL+=("wireguard-tools")
             command -v curl &>/dev/null || BREW_INSTALL+=("curl")
             command -v jq   &>/dev/null || BREW_INSTALL+=("jq")
             if [ ${#BREW_INSTALL[@]} -gt 0 ]; then
-                sudo -u "$SSH_USER" brew install "${BREW_INSTALL[@]}" < /dev/null
+                brew install "${BREW_INSTALL[@]}" < /dev/null
             fi
             ;;
     esac
@@ -377,11 +387,13 @@ download_agent() {
             ;;
         darwin)
             BINARY="asdl-agent-mac"
-            if [ "$ARCH" = "arm64" ]; then BINARY="asdl-agent-mac-arm64"; fi
+            if [ "$ARCH" = "arm64" ]; then BINARY="asdl-agent-arm64-mac"; fi
             curl -fsSL "https://github.com/asadullahbro/asdl-agent/releases/latest/download/${BINARY}" \
                 -o /tmp/asdl-agent-tmp
-            sudo mv /tmp/asdl-agent-tmp "$AGENT_BIN"
-            sudo chmod +x "$AGENT_BIN"
+            # It runs as root, so nobody else may be able to change it
+            sudo mkdir -p /usr/local/bin
+            sudo install -o root -g wheel -m 755 /tmp/asdl-agent-tmp "$AGENT_BIN"
+            rm -f /tmp/asdl-agent-tmp
             ;;
     esac
 
@@ -397,7 +409,12 @@ find_dashboard_port() {
 
     DASHBOARD_PORT=""
     for port in 8081 8082 8083 8084 8085 8086 8087 8088 8089 8090; do
-        if ! ss -tlnp 2>/dev/null | grep -q ":${port} "; then
+        if [ "$OS" = "darwin" ]; then
+            USED=$(sudo lsof -nP -iTCP:"${port}" -sTCP:LISTEN 2>/dev/null || true)
+        else
+            USED=$(ss -tlnp 2>/dev/null | grep ":${port} " || true)
+        fi
+        if [ -z "$USED" ]; then
             DASHBOARD_PORT=$port
             break
         fi
@@ -573,8 +590,8 @@ start_wireguard() {
             ;;
         darwin)
             sudo route delete -net "${WG_NETWORK}" 2>/dev/null || true
-            sudo wg-quick down "/usr/local/etc/wireguard/${WG_IFACE}.conf" 2>/dev/null || true
-            sudo wg-quick up "/usr/local/etc/wireguard/${WG_IFACE}.conf"
+            sudo env PATH="$PATH" wg-quick down "/usr/local/etc/wireguard/${WG_IFACE}.conf" 2>/dev/null || true
+            sudo env PATH="$PATH" wg-quick up "/usr/local/etc/wireguard/${WG_IFACE}.conf"
             if ! netstat -rn | grep -q utun; then
                 echo "Route not added by wg-quick, adding manually..."
                 TUNNEL=$(sudo wg show "${WG_IFACE}" 2>/dev/null | grep -o 'utun[0-9]*' | head -1)
@@ -604,7 +621,15 @@ start_service() {
             PLIST_LABEL="website.asdl.agent.${HUB_SLUG}"
             PLIST_PATH="/Library/LaunchDaemons/${PLIST_LABEL}.plist"
             sudo launchctl bootout "system/${PLIST_LABEL}" 2>/dev/null || true
-            sudo launchctl bootstrap system "$PLIST_PATH"
+            # launchd may still be stopping the old one
+            for _ in 1 2 3 4 5; do
+                if sudo launchctl bootstrap system "$PLIST_PATH" 2>/dev/null; then break; fi
+                sleep 2
+            done
+            if ! sudo launchctl print "system/${PLIST_LABEL}" &>/dev/null; then
+                echo "macOS did not start the agent"
+                exit 1
+            fi
             ;;
     esac
 
@@ -623,6 +648,8 @@ install_dependencies
 generate_wireguard_keys
 gather_system_info
 enroll_with_hub
+# From here on the Hub has a new node: undo everything if a later step fails
+trap rollback EXIT
 add_ssh_key
 download_agent
 find_dashboard_port
@@ -633,6 +660,7 @@ start_wireguard
 start_service
 
 ROLLBACK_DONE=1
+trap - EXIT
 
 # Get the node's public IP for the dashboard URL
 NODE_PUBLIC_IP=$(curl -fsSL --max-time 5 https://api.ipify.org 2>/dev/null || echo "localhost")
@@ -656,3 +684,9 @@ echo "   │   http://${ASSIGNED_IP}:${DASHBOARD_PORT})           │"
 echo "   └─────────────────────────────────────┘"
 echo ""
 echo "Node will appear in your hub dashboard shortly."
+if [ "$OS" = "darwin" ]; then
+    echo ""
+    echo "Keep this Mac a reliable node:"
+    echo "   - It is offline while it sleeps. To stop that: sudo pmset -a sleep 0"
+    echo "   - Let Docker Desktop start when you sign in, and turn on automatic login"
+fi

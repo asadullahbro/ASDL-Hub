@@ -628,107 +628,22 @@ For the command line, run: asdl-hub help
 		operator.Use(middleware.RequireRole(models.RoleAdmin, models.RoleOperator))
 		{
 			operator.POST("/agents/deploy", func(c *gin.Context) {
-				var nodes []models.Node
-				database.Where("online = ?", true).Find(&nodes)
+				var online []models.Node
+				database.Where("online = ?", true).Find(&online)
 
-				if len(nodes) == 0 {
+				if len(online) == 0 {
 					c.JSON(http.StatusOK, gin.H{"message": "no online nodes", "dispatched": 0})
 					return
 				}
 
 				dispatched := 0
-				for _, node := range nodes {
+				for _, node := range online {
 					job := &models.Job{
-						ID:     uuid.New().String(),
-						NodeID: node.ID,
-						Type:   "agent_update",
-						Status: models.JobStatusPending,
-						Command: `set -e
-
-OS=$(uname -s | tr '[:upper:]' '[:lower:]')
-if [ "$OS" = "darwin" ]; then
-    BINARY="asdl-agent-mac"
-    # Install coreutils if sha256sum is missing
-    if ! command -v sha256sum &>/dev/null; then
-        echo "📦 Installing coreutils for sha256sum..."
-        if command -v brew &>/dev/null; then
-            brew install coreutils
-            # Add coreutils to PATH for this session
-            export PATH="/usr/local/opt/coreutils/libexec/gnubin:$PATH"
-            CHECKSUM_CMD="sha256sum"
-        else
-            echo "⚠️  Homebrew not found, installing from source may take time..."
-            # Fallback to using shasum (built-in on macOS)
-            CHECKSUM_CMD="shasum -a 256"
-        fi
-    else
-        CHECKSUM_CMD="sha256sum"
-    fi
-else
-    BINARY="asdl-agent-linux"
-    if [ "$(uname -m)" = "aarch64" ] || [ "$(uname -m)" = "arm64" ]; then BINARY="asdl-agent-arm64-linux"; fi
-    # Install coreutils if sha256sum is missing (Linux)
-    if ! command -v sha256sum &>/dev/null; then
-        echo "Installing coreutils for sha256sum..."
-        if command -v apt-get &>/dev/null; then
-            apt-get update -qq && apt-get install -y -qq coreutils
-        elif command -v yum &>/dev/null; then
-            yum install -y -q coreutils
-        elif command -v apk &>/dev/null; then
-            apk add --no-cache coreutils
-        else
-            echo "No package manager found, checksum verification will be skipped"
-            CHECKSUM_CMD=""
-        fi
-    else
-        CHECKSUM_CMD="sha256sum"
-    fi
-fi
-
-echo "Downloading agent binary..."
-curl -fsSL https://github.com/asadullahbro/asdl-agent/releases/latest/download/$BINARY -o /tmp/asdl-agent-new
-
-# Skip checksum if no tool available
-if [ -z "$CHECKSUM_CMD" ] || ! command -v $(echo $CHECKSUM_CMD | awk '{print $1}') &>/dev/null; then
-    echo "No checksum tool available, skipping verification"
-    echo "Binary downloaded without checksum verification"
-    chmod +x /tmp/asdl-agent-new
-    if [ "$OS" = "darwin" ]; then
-        sudo mv /tmp/asdl-agent-new /usr/local/bin/asdl-agent
-        launchctl bootout gui/$(id -u) ~/Library/LaunchAgents/com.asdl.agent.plist 2>/dev/null || true
-        launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.asdl.agent.plist
-    else
-        sudo mv /tmp/asdl-agent-new /usr/local/bin/asdl-agent
-        (sleep 3 && sudo systemctl restart asdl-agent) &
-    fi
-    echo "Agent updated successfully"
-    exit 0
-fi
-
-echo "Verifying checksum..."
-EXPECTED=$(curl -fsSL https://github.com/asadullahbro/asdl-agent/releases/latest/download/checksums.txt | grep "$BINARY" | awk '{print $1}')
-ACTUAL=$($CHECKSUM_CMD /tmp/asdl-agent-new | awk '{print $1}')
-
-if [ "$EXPECTED" != "$ACTUAL" ]; then
-    echo "Checksum mismatch! Expected: $EXPECTED, Got: $ACTUAL"
-    rm /tmp/asdl-agent-new
-    exit 1
-fi
-
-echo "Checksum verified"
-chmod +x /tmp/asdl-agent-new
-
-if [ "$OS" = "darwin" ]; then
-    sudo mv /tmp/asdl-agent-new /usr/local/bin/asdl-agent
-    launchctl bootout gui/$(id -u) ~/Library/LaunchAgents/com.asdl.agent.plist 2>/dev/null || true
-    launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.asdl.agent.plist
-else
-    sudo mv /tmp/asdl-agent-new /usr/local/bin/asdl-agent
-    (sleep 3 && sudo systemctl restart asdl-agent) &
-fi
-
-echo "Agent updated successfully"
-`,
+						ID:         uuid.New().String(),
+						NodeID:     node.ID,
+						Type:       "agent_update",
+						Status:     models.JobStatusPending,
+						Command:    nodes.AgentUpdateCommand,
 						MaxRetries: 1,
 						CreatedAt:  time.Now(),
 					}
@@ -743,7 +658,7 @@ echo "Agent updated successfully"
 				c.JSON(http.StatusOK, gin.H{
 					"message":    fmt.Sprintf("Agent update dispatched to %d nodes", dispatched),
 					"dispatched": dispatched,
-					"total":      len(nodes),
+					"total":      len(online),
 				})
 			})
 
