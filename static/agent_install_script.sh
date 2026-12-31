@@ -10,7 +10,6 @@ HUB_SLUG=$(echo "$HUB_URL" | sed 's|^[a-zA-Z]*://||' | sed 's|/.*||' | sed 's|[^
 
 AGENT_BIN="/usr/local/bin/asdl-agent-${HUB_SLUG}"
 AGENT_SERVICE="asdl-agent-${HUB_SLUG}"
-TUNNEL_SERVICE="asdl-tunnel-${HUB_SLUG}"
 WG_IFACE="asdl-$(echo "$HUB_URL" | sed 's|^[a-zA-Z]*://||' | sed 's|/.*||' | sed 's|[^a-zA-Z0-9]|-|g' | tr '[:upper:]' '[:lower:]' | sed 's|-*$||' | cut -c1-10)"
 
 echo "╔══════════════════════════════════════╗"
@@ -44,9 +43,8 @@ rollback() {
             systemctl stop "$AGENT_SERVICE" 2>/dev/null || true
             systemctl disable "$AGENT_SERVICE" 2>/dev/null || true
             rm -f "/etc/systemd/system/${AGENT_SERVICE}.service"
-            systemctl disable --now "$TUNNEL_SERVICE" 2>/dev/null || true
-            rm -f "/etc/systemd/system/${TUNNEL_SERVICE}.service"
             systemctl daemon-reload 2>/dev/null || true
+            ip link delete dev "$WG_IFACE" 2>/dev/null || true
             rm -f "/etc/wireguard/${WG_IFACE}.conf"
 
             rm -f "$AGENT_BIN"
@@ -57,8 +55,6 @@ rollback() {
             PLIST_PATH="/Library/LaunchDaemons/${PLIST_LABEL}.plist"
             sudo launchctl bootout "system/${PLIST_LABEL}" 2>/dev/null || true
             sudo rm -f "$PLIST_PATH"
-            sudo launchctl bootout "system/website.asdl.tunnel.${HUB_SLUG}" 2>/dev/null || true
-            sudo rm -f "/Library/LaunchDaemons/website.asdl.tunnel.${HUB_SLUG}.plist"
             sudo rm -f "/usr/local/etc/wireguard/${WG_IFACE}.conf"
 
             sudo rm -f "$AGENT_BIN"
@@ -380,6 +376,7 @@ save_agent_config() {
             cat > "/etc/asdl/${HUB_SLUG}/agent.conf" << EOF
 hub_url: http://${HUB_VPN_IP}:${HUB_PORT}
 vpn_ip: ${ASSIGNED_IP}
+tunnel: /etc/wireguard/${WG_IFACE}.conf
 enrolled: true
 interval: 30s
 work_dir: /tmp/asdl-${HUB_SLUG}
@@ -394,6 +391,7 @@ EOF
             sudo tee "/usr/local/etc/asdl/${HUB_SLUG}/agent.conf" > /dev/null << EOF
 hub_url: http://${HUB_VPN_IP}:${HUB_PORT}
 vpn_ip: ${ASSIGNED_IP}
+tunnel: /usr/local/etc/wireguard/${WG_IFACE}.conf
 enrolled: true
 interval: 30s
 work_dir: /tmp/asdl-${HUB_SLUG}
@@ -420,14 +418,16 @@ install_service() {
             cat > "/etc/systemd/system/${AGENT_SERVICE}.service" << EOF
 [Unit]
 Description=ASDL Agent (${HUB_SLUG})
-After=network.target ${TUNNEL_SERVICE}.service
-Wants=${TUNNEL_SERVICE}.service
+After=network-online.target
+Wants=network-online.target
 
 [Service]
 Type=simple
 ExecStart=${AGENT_BIN} -config /etc/asdl/${HUB_SLUG}/agent.conf
 Restart=always
 RestartSec=10
+# The agent says goodbye to the Hub through its tunnel, so only the agent is told to stop
+KillMode=mixed
 User=root
 
 [Install]
@@ -517,80 +517,27 @@ EOF
 }
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-# STEP 13: Bring up WireGuard
+# STEP 13: The tunnel
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-# The tunnel is a service of its own, so that updating or restarting the agent
-# doesn't cut off the apps here.
-start_wireguard() {
-    echo ""
-    echo "Starting WireGuard..."
-
+# The agent runs the tunnel; this only ends one from an earlier install
+stop_old_tunnel() {
     case "$OS" in
         linux)
-            # Earlier installs ran it with wg-quick
             systemctl disable --now "wg-quick@${WG_IFACE}" 2>/dev/null || true
-            cat > "/etc/systemd/system/${TUNNEL_SERVICE}.service" << EOF
-[Unit]
-Description=ASDL tunnel to the Hub (${HUB_SLUG})
-After=network-online.target
-Wants=network-online.target
-StartLimitIntervalSec=0
-
-[Service]
-Type=simple
-ExecStart=${AGENT_BIN} tunnel run /etc/wireguard/${WG_IFACE}.conf
-Restart=always
-RestartSec=2
-User=root
-
-[Install]
-WantedBy=multi-user.target
-EOF
-            systemctl daemon-reload
-            systemctl enable "$TUNNEL_SERVICE"
-            systemctl restart "$TUNNEL_SERVICE"
+            ip link delete dev "$WG_IFACE" 2>/dev/null || true
             ;;
         darwin)
-            # Earlier installs ran it with wg-quick; it ends when its socket goes
+            # wg-quick's ends when its socket goes
             OLD_TUNNEL=$(sudo cat "/var/run/wireguard/${WG_IFACE}.name" 2>/dev/null || true)
             if [ -n "$OLD_TUNNEL" ]; then
                 sudo rm -f "/var/run/wireguard/${OLD_TUNNEL}.sock" "/var/run/wireguard/${WG_IFACE}.name"
             fi
-            TUNNEL_LABEL="website.asdl.tunnel.${HUB_SLUG}"
-            TUNNEL_PLIST="/Library/LaunchDaemons/${TUNNEL_LABEL}.plist"
-            sudo tee "$TUNNEL_PLIST" > /dev/null << EOF
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
-  "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-    <key>Label</key>
-    <string>${TUNNEL_LABEL}</string>
-    <key>ProgramArguments</key>
-    <array>
-        <string>${AGENT_BIN}</string>
-        <string>tunnel</string>
-        <string>run</string>
-        <string>/usr/local/etc/wireguard/${WG_IFACE}.conf</string>
-    </array>
-    <key>RunAtLoad</key>
-    <true/>
-    <key>KeepAlive</key>
-    <true/>
-    <key>ThrottleInterval</key>
-    <integer>2</integer>
-    <key>StandardErrorPath</key>
-    <string>/var/log/${TUNNEL_SERVICE}.err</string>
-</dict>
-</plist>
-EOF
-            sudo chown root:wheel "$TUNNEL_PLIST"
-            sudo chmod 644 "$TUNNEL_PLIST"
-            load_daemon "$TUNNEL_LABEL" "$TUNNEL_PLIST"
             ;;
     esac
+}
 
-    for _ in $(seq 20); do
+wait_for_tunnel() {
+    for _ in $(seq 30); do
         if has_address; then
             echo "WireGuard started — IP: $ASSIGNED_IP"
             return
@@ -599,8 +546,8 @@ EOF
     done
     echo "WireGuard did not start:"
     case "$OS" in
-        linux) journalctl -u "$TUNNEL_SERVICE" -n 10 --no-pager || true ;;
-        darwin) sudo tail -n 10 "/var/log/${TUNNEL_SERVICE}.err" || true ;;
+        linux) journalctl -u "$AGENT_SERVICE" -n 15 --no-pager || true ;;
+        darwin) sudo tail -n 15 "/var/log/asdl-agent-${HUB_SLUG}.err" || true ;;
     esac
     exit 1
 }
@@ -634,7 +581,7 @@ start_service() {
     case "$OS" in
         linux)
             systemctl enable "$AGENT_SERVICE"
-            systemctl start "$AGENT_SERVICE"
+            systemctl restart "$AGENT_SERVICE"
             ;;
         darwin)
             PLIST_LABEL="website.asdl.agent.${HUB_SLUG}"
@@ -665,8 +612,9 @@ find_dashboard_port
 save_agent_config
 install_service
 write_wireguard_config
-start_wireguard
+stop_old_tunnel
 start_service
+wait_for_tunnel
 
 ROLLBACK_DONE=1
 trap - EXIT

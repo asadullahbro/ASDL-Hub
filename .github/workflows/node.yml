@@ -25,7 +25,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 50
     env:
-      EXPECT_TUNNEL: ${{ matrix.tunnel == 'kernel' && 'the kernel.s WireGuard' || 'built-in WireGuard' }}
+      EXPECT_KIND: ${{ matrix.tunnel }}
       REAL_DOCKER: ${{ matrix.docker && '1' || '' }}
       WG_QUICK: ${{ matrix.wg_quick }}
     steps:

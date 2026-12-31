@@ -4,31 +4,31 @@
 #   run.sh <agent binary>     REAL_DOCKER=1 uses the Docker that is running here instead of a stub
 set -eu
 cd "$(dirname "$0")/../.."
-AGENT=$1 PORT=18080 W=$(mktemp -d /tmp/nodetest.XXXX)
+AGENT=$1 PORT=18080 EXPECT_KIND=${EXPECT_KIND:-kernel} W=$(mktemp -d /tmp/nodetest.XXXX)
 SLUG=127-0-0-1-18080 IFACE=asdl-127-0-0-1- BIN=/usr/local/bin/asdl-agent-127-0-0-1-18080
 chmod 755 "$W"
 if [ "$(uname -s)" = Darwin ]; then
     MAC=1 INSTALL=bash CONF=/usr/local/etc/wireguard/$IFACE.conf ETC=/usr/local/etc/asdl/$SLUG
-    UNIT=/Library/LaunchDaemons/website.asdl.agent.$SLUG.plist TUNIT=/Library/LaunchDaemons/website.asdl.tunnel.$SLUG.plist
+    UNIT=/Library/LaunchDaemons/website.asdl.agent.$SLUG.plist
     if [ "$(uname -m)" = arm64 ]; then NAME=asdl-agent-arm64-mac ARCH=arm64; else NAME=asdl-agent-mac ARCH=amd64; fi
     addresses() { ifconfig; }
-    stop() { sudo launchctl bootout "system/website.asdl.$1.$SLUG"; sleep 3; }
-    start() { until_ok 15 sudo launchctl bootstrap system "/Library/LaunchDaemons/website.asdl.$1.$SLUG.plist"; }
-    logs() { sudo tail -40 "/var/log/asdl-$1-$SLUG.err"; }
+    stop() { sudo launchctl bootout "system/website.asdl.agent.$SLUG"; sleep 3; }
+    start() { until_ok 15 sudo launchctl bootstrap system "$UNIT"; }
+    logs() { sudo tail -60 "/var/log/asdl-agent-$SLUG.err"; }
 else
     MAC="" INSTALL="sudo -E bash" CONF=/etc/wireguard/$IFACE.conf ETC=/etc/asdl/$SLUG
-    UNIT=/etc/systemd/system/asdl-agent-$SLUG.service TUNIT=/etc/systemd/system/asdl-tunnel-$SLUG.service
+    UNIT=/etc/systemd/system/asdl-agent-$SLUG.service
     if [ "$(uname -m)" = aarch64 ]; then NAME=asdl-agent-arm64-linux ARCH=arm64; else NAME=asdl-agent-linux ARCH=amd64; fi
     addresses() { ip -4 addr show; }
-    stop() { sudo systemctl stop "asdl-$1-$SLUG"; }
-    start() { sudo systemctl start "asdl-$1-$SLUG"; }
-    logs() { sudo journalctl -u "asdl-$1-$SLUG" -n 40 --no-pager; }
+    stop() { sudo systemctl stop "asdl-agent-$SLUG"; }
+    start() { sudo systemctl start "asdl-agent-$SLUG"; }
+    logs() { sudo journalctl -u "asdl-agent-$SLUG" -n 60 --no-pager; }
 fi
 pass() { echo "PASS  $*"; }
 fail() {
     echo "FAIL  $*"
     for f in "$W"/*.log; do echo "--- $f"; tail -60 "$f" || true; done
-    for s in tunnel agent; do echo "--- $s"; logs $s || true; done
+    echo "--- agent"; logs || true
     addresses | grep -B4 10.77 || true
     exit 1
 }
@@ -60,7 +60,7 @@ sed -e "s|HUB_URL=\"%s\"|HUB_URL=\"http://127.0.0.1:$PORT\"\nPATH=$W/forbidden:\
     static/agent_install_script.sh >"$W/install.sh"
 nothing_left() {
     local f
-    for f in "$UNIT" "$TUNIT" "$BIN" "$ETC" "$CONF"; do if sudo test -e "$f"; then fail "$1 left $f"; fi; done
+    for f in "$UNIT" "$BIN" "$ETC" "$CONF"; do if sudo test -e "$f"; then fail "$1 left $f"; fi; done
     if has_ip; then fail "$1 left the tunnel up"; fi
     if sudo sh -c 'ls /usr/local/bin/.asdl-agent.* "${TMPDIR:-/tmp}"/asdl-agent.*' 2>/dev/null; then fail "$1 left its download"; fi
 }
@@ -101,7 +101,7 @@ echo "$BEAT" | jq -e '.memory_total > 0 and .disk_total > 0 and .uptime > 0' >/d
 jq -e --arg a $ARCH '.arch == $a and .cpu > 0 and .memory_total > 0 and .disk_total > 0 and .hostname != ""' <(tail -1 "$W/enrolled") >/dev/null || fail "enrolled with $(tail -1 "$W/enrolled")"
 handshake || fail "asdl-agent tunnel shows no handshake"
 sudo "$BIN" tunnel
-if [ -n "${EXPECT_TUNNEL:-}" ]; then logs tunnel | grep "$EXPECT_TUNNEL" >/dev/null || fail "the tunnel doesn't run on $EXPECT_TUNNEL"; fi
+logs | grep "$EXPECT_KIND.* WireGuard)" >/dev/null || fail "the tunnel isn't $EXPECT_KIND"
 pass "it reports $ARCH, a working ping and the machine's numbers"
 
 # 3. A deploy finds docker and gives it a folder it can see
@@ -140,29 +140,39 @@ pass "a tunnel that crashes comes back"
 if [ -n "$MAC" ]; then I=$(sudo "$BIN" tunnel | awk '/Interface/{print $2}'); sudo ifconfig "$I" inet 10.77.0.2 -alias; else sudo ip addr del 10.77.0.2/24 dev $IFACE; fi
 until_ok 5 no_ip || true; until_ok 30 has_ip && wait_beat || fail "an address that went missing stayed away"
 pass "an address that goes missing comes back"
-P=$(tunnel_pid); stop agent
-has_ip && [ "$(tunnel_pid)" = "$P" ] || fail "stopping the agent touched the tunnel"
-stop tunnel; no_ip || fail "stopping the tunnel left its address"
-start tunnel; start agent; wait_beat || fail "no heartbeat after a restart of everything"
-pass "the agent and the tunnel stop and start on their own"
+stop; [ -z "$(tunnel_pid)" ] || fail "stopping the agent left the tunnel's helper"
+[ "$(grep -c "" "$W/goodbyes" 2>/dev/null)" = 1 ] || fail "the agent did not tell the Hub that it stops"
+if [ "$EXPECT_KIND" = kernel ]; then has_ip || fail "stopping the agent cut off the apps"; sudo ip link delete dev $IFACE; else no_ip || fail "stopping the agent left the tunnel"; fi
+start; until_ok 30 has_ip && wait_beat || fail "no heartbeat after a restart of everything"
+pass "after a restart of everything the tunnel is back"
 echo localhost:51999 >"$W/endpoint"
 until_ok 100 sudo grep "Endpoint = localhost:51999" "$CONF" || fail "the Hub's new address was not saved"
 rm "$W/endpoint"; wait_beat && handshake || fail "the tunnel broke when the Hub's address changed"
 pass "it follows the Hub to a new address"
-P=$(tunnel_pid); sudo sed -i.bak 's/"version":"[^"]*"/"version":"old"/' /var/run/asdl-tunnel/$IFACE.json; stop agent; start agent
+# An update: the agent replaces itself, as after a job from the Hub's "Deploy agents"
+update() { jq -n --arg id "$1" '{id: $id, type: "agent_update", status: "running", command: "true"}' >"$W/new-job"; mv "$W/new-job" "$W/jobs/$1"; until_ok 60 result "$1" || fail "job $1 never finished"; until_ok 30 restarted "$2" || fail "the agent did not restart itself"; }
+restarts() { sudo cat "$LOG" 2>/dev/null | grep -c "Starting ASDL Agent" || true; }
+restarted() { [ "$(restarts)" -gt "$1" ]; }
+if [ -n "$MAC" ]; then LOG=/var/log/asdl-agent-$SLUG.err; else restarts() { sudo journalctl -u "asdl-agent-$SLUG" --no-pager | grep -c "Starting ASDL Agent" || true; }; fi
+P=$(tunnel_pid); update update-1 "$(restarts)"; wait_beat || fail "no heartbeat after an update"
+[ "$(tunnel_pid)" = "$P" ] || fail "an update restarted the tunnel"
+sudo kill -9 "$P"; until_ok 30 other_pid "$P" && until_ok 30 has_ip && wait_beat || fail "after an update, nothing restarts a tunnel that crashes"
+P=$(tunnel_pid); sudo sed -i.bak 's/"version":"[^"]*"/"version":"old"/' /var/run/asdl-tunnel/$IFACE.json; update update-2 "$(restarts)"
 until_ok 60 other_pid "$P" && wait_beat || fail "a tunnel with an old WireGuard was not restarted"
-P=$(tunnel_pid); stop agent; start agent; wait_beat; [ "$(tunnel_pid)" = "$P" ] || fail "an up-to-date tunnel was restarted"
-pass "an agent update restarts the tunnel only when its WireGuard is new"
+[ "$(tunnel_pid | wc -l | tr -d ' ')" = 1 ] || fail "more than one tunnel helper runs"
+pass "the tunnel runs on through an agent update, unless its WireGuard is new"
 
 # 5. Nodes from before: their tunnel runs under wg-quick
 if [ -z "$MAC" ] && [ -n "${WG_QUICK:-}" ]; then
     sudo apt-get install -y -qq wireguard-tools >"$W/apt.log" 2>&1
-    stop agent; stop tunnel; sudo systemctl disable "asdl-tunnel-$SLUG" 2>/dev/null; sudo mv "$TUNIT" "$W/"
-    sudo systemctl daemon-reload; sudo systemctl enable --now "wg-quick@$IFACE" || fail "wg-quick did not start"
-    start agent; wait_beat && handshake || fail "the agent doesn't work with a wg-quick tunnel"
+    stop; sudo ip link delete dev $IFACE 2>/dev/null || true
+    sudo sed -i '/^tunnel:/d' $ETC/agent.conf
+    sudo systemctl enable --now "wg-quick@$IFACE" || fail "wg-quick did not start"
+    start; wait_beat && handshake || fail "the agent doesn't work with a wg-quick tunnel"
     echo 127.0.0.1:51999 >"$W/endpoint"
     until_ok 100 sudo grep "Endpoint = 127.0.0.1:51999" "$CONF" || fail "wg-quick: the Hub's new address was not saved"
     rm "$W/endpoint"; wait_beat || fail "wg-quick: the tunnel broke when the Hub's address changed"
+    [ -z "$(tunnel_pid)" ] || fail "the agent runs a tunnel next to wg-quick"
     pass "a node with a wg-quick tunnel works as before"
 fi
 KEY=$(jq -r .wireguard_public_key <(tail -1 "$W/enrolled"))

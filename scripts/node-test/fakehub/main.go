@@ -86,6 +86,8 @@ func main() {
 				json.NewEncoder(w).Encode(map[string]string{"wireguard_endpoint": strings.TrimSpace(string(e))})
 				return
 			}
+		case strings.HasSuffix(p, "/going-away"):
+			note("goodbyes", []byte(r.RemoteAddr))
 		case strings.HasSuffix(p, "/complete"):
 			note("results", body)
 		case strings.HasSuffix(p, "/jobs/claim"):
