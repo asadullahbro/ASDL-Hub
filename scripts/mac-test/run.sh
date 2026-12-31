@@ -70,6 +70,16 @@ docker run --rm -v /var/lib/asdl/plugins/t:/d:ro alpine:3 cat /d/f')
 [ "$(echo "$R" | jq -r .status)" = completed ] || fail "the deploy failed: $R"
 if [ -n "${REAL_DOCKER:-}" ]; then
     echo "$R" | grep -q hello-mac || fail "the container did not see the file: $R"
+    # A plugin's data folder: the job makes it as root, Redis writes to it as a user of its own
+    R=$(job redis-1 'set -e
+D=/var/lib/asdl/plugins/t/redis/data; mkdir -p $D
+docker run -d --name redis1 -v $D:/data redis:7-alpine redis-server --appendonly yes
+sleep 4; docker exec redis1 redis-cli set k kept-on-mac; docker exec redis1 redis-cli save
+docker rm -f redis1
+docker run -d --name redis2 -v $D:/data redis:7-alpine redis-server --appendonly yes
+sleep 4; docker exec redis2 redis-cli get k; docker logs redis2; ls -lan $D; docker rm -f redis2')
+    echo "$R" | jq -r .logs | sed -n '/STDOUT/,$!d;p' | tail -40
+    [ "$(echo "$R" | jq -r .status)" = completed ] && echo "$R" | jq -r .logs | grep -qx kept-on-mac || fail "Redis could not keep its data: $R"
 else
     grep -q -- "-v /Users/Shared/asdl/plugins/t:/d:ro" "$W/docker-calls" || fail "docker got the wrong folder: $(cat "$W/docker-calls")"
     echo s390x >"$W/imagearch"
