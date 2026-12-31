@@ -1,5 +1,5 @@
-// A stand-in Hub for scripts/mac-test/run.sh: enrolls one node, takes its heartbeats and hands out queued
-// jobs. Its end of the WireGuard tunnel (10.77.0.1) has a network of its own inside this program: a Mac
+// A stand-in Hub for scripts/node-test/run.sh: enrolls one node, takes its heartbeats and hands out queued
+// jobs. Its end of the WireGuard tunnel (10.77.0.1) has a network of its own inside this program: a machine
 // doesn't send traffic between two of its own addresses through a tunnel.
 package main
 
@@ -58,9 +58,16 @@ func main() {
 			return
 		case strings.HasSuffix(p, "/enrollment/enroll"):
 			var in struct {
-				Key string `json:"wireguard_public_key"`
+				Key   string `json:"wireguard_public_key"`
+				Token string `json:"token"`
 			}
 			json.Unmarshal(body, &in)
+			note("enrolled", body)
+			if in.Token != "token" {
+				w.WriteHeader(http.StatusUnauthorized)
+				io.WriteString(w, `{"error":"invalid or expired enrollment token"}`)
+				return
+			}
 			key, err := base64.StdEncoding.DecodeString(in.Key)
 			if err != nil || len(key) != 32 {
 				http.Error(w, "bad WireGuard key", http.StatusBadRequest)
@@ -75,6 +82,10 @@ func main() {
 			return
 		case strings.HasSuffix(p, "/heartbeat"):
 			note("heartbeats", body)
+			if e, err := os.ReadFile(filepath.Join(work, "endpoint")); err == nil {
+				json.NewEncoder(w).Encode(map[string]string{"wireguard_endpoint": strings.TrimSpace(string(e))})
+				return
+			}
 		case strings.HasSuffix(p, "/complete"):
 			note("results", body)
 		case strings.HasSuffix(p, "/jobs/claim"):

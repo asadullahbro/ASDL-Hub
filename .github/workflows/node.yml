@@ -1,8 +1,8 @@
-name: Mac node
+name: Node install
 on:
   push:
     branches: ["main", "mac-support"]
-    paths: ["static/agent_install_script.sh", "scripts/mac-test/**", "internal/nodes/agent_update*", ".github/workflows/mac.yml"]
+    paths: ["static/agent_install_script.sh", "scripts/node-test/**", "internal/nodes/agent_update*", ".github/workflows/node.yml"]
   workflow_dispatch:
     inputs:
       agent_ref:
@@ -16,13 +16,18 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-latest
-          - os: macos-15-intel
+          - { name: Apple Silicon, os: macos-latest, tunnel: built-in }
+          - { name: Intel Mac with Docker, os: macos-15-intel, tunnel: built-in, docker: colima }
+          - { name: Linux with Docker, os: ubuntu-latest, tunnel: kernel, docker: native, wg_quick: 1 }
+          - { name: Linux arm64, os: ubuntu-24.04-arm, tunnel: kernel }
+          - { name: Linux without WireGuard in its kernel, os: ubuntu-latest, tunnel: built-in, no_kernel: 1 }
+    name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 50
     env:
-      HOMEBREW_NO_AUTO_UPDATE: 1
-      HOMEBREW_NO_INSTALL_CLEANUP: 1
+      EXPECT_TUNNEL: ${{ matrix.tunnel == 'kernel' && 'the kernel.s WireGuard' || 'built-in WireGuard' }}
+      REAL_DOCKER: ${{ matrix.docker && '1' || '' }}
+      WG_QUICK: ${{ matrix.wg_quick }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
@@ -40,7 +45,7 @@ jobs:
         run: go test ./internal/nodes -run AgentUpdate
       # Only the Intel machines can run a virtual machine, which Docker on a Mac needs
       - name: Docker
-        if: matrix.os == 'macos-15-intel'
+        if: matrix.docker == 'colima'
         run: |
           cd "$(mktemp -d)"
           curl -fsSL https://download.docker.com/mac/static/stable/x86_64/docker-28.5.1.tgz | tar xz
@@ -51,10 +56,15 @@ jobs:
           sudo chmod +x /usr/local/bin/colima
           colima start --vm-type vz --mount-type virtiofs --mount /Users:w --cpu 2 --memory 4
           docker version
-          echo "REAL_DOCKER=1" >> "$GITHUB_ENV"
+      - name: Take WireGuard out of the kernel
+        if: matrix.no_kernel
+        run: |
+          sudo modprobe -r wireguard || true
+          echo "install wireguard /bin/false" | sudo tee /etc/modprobe.d/no-wireguard.conf
+          ! sudo ip link add wgtest type wireguard
       - name: Install and use it
         # The latest release's version, so it doesn't replace itself with that one
         run: |
           TAG=$(curl -fsSL -H "Authorization: Bearer ${{ github.token }}" https://api.github.com/repos/asadullahbro/asdl-agent/releases/latest | jq -r .tag_name)
           (cd agent && go build -ldflags "-X main.Version=$TAG" -o /tmp/asdl-agent-built ./cmd/agent)
-          scripts/mac-test/run.sh /tmp/asdl-agent-built
+          scripts/node-test/run.sh /tmp/asdl-agent-built

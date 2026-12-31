@@ -10,6 +10,7 @@ HUB_SLUG=$(echo "$HUB_URL" | sed 's|^[a-zA-Z]*://||' | sed 's|/.*||' | sed 's|[^
 
 AGENT_BIN="/usr/local/bin/asdl-agent-${HUB_SLUG}"
 AGENT_SERVICE="asdl-agent-${HUB_SLUG}"
+TUNNEL_SERVICE="asdl-tunnel-${HUB_SLUG}"
 WG_IFACE="asdl-$(echo "$HUB_URL" | sed 's|^[a-zA-Z]*://||' | sed 's|/.*||' | sed 's|[^a-zA-Z0-9]|-|g' | tr '[:upper:]' '[:lower:]' | sed 's|-*$||' | cut -c1-10)"
 
 echo "╔══════════════════════════════════════╗"
@@ -43,11 +44,9 @@ rollback() {
             systemctl stop "$AGENT_SERVICE" 2>/dev/null || true
             systemctl disable "$AGENT_SERVICE" 2>/dev/null || true
             rm -f "/etc/systemd/system/${AGENT_SERVICE}.service"
+            systemctl disable --now "$TUNNEL_SERVICE" 2>/dev/null || true
+            rm -f "/etc/systemd/system/${TUNNEL_SERVICE}.service"
             systemctl daemon-reload 2>/dev/null || true
-
-            systemctl stop "wg-quick@${WG_IFACE}" 2>/dev/null || true
-            systemctl disable "wg-quick@${WG_IFACE}" 2>/dev/null || true
-            wg-quick down "${WG_IFACE}" 2>/dev/null || true
             rm -f "/etc/wireguard/${WG_IFACE}.conf"
 
             rm -f "$AGENT_BIN"
@@ -58,8 +57,8 @@ rollback() {
             PLIST_PATH="/Library/LaunchDaemons/${PLIST_LABEL}.plist"
             sudo launchctl bootout "system/${PLIST_LABEL}" 2>/dev/null || true
             sudo rm -f "$PLIST_PATH"
-
-            sudo env PATH="$PATH" wg-quick down "/usr/local/etc/wireguard/${WG_IFACE}.conf" 2>/dev/null || true
+            sudo launchctl bootout "system/website.asdl.tunnel.${HUB_SLUG}" 2>/dev/null || true
+            sudo rm -f "/Library/LaunchDaemons/website.asdl.tunnel.${HUB_SLUG}.plist"
             sudo rm -f "/usr/local/etc/wireguard/${WG_IFACE}.conf"
 
             sudo rm -f "$AGENT_BIN"
@@ -84,8 +83,7 @@ detect_os() {
     if [ "$OS" = "darwin" ]; then
         # An Intel shell on Apple Silicon says x86_64
         if [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = "1" ]; then ARCH="arm64"; fi
-        # Where Homebrew puts wg, wg-quick and the newer bash wg-quick needs
-        export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+        export PATH="$PATH:/opt/homebrew/bin:/usr/local/bin" # where docker may be
     fi
 
     HOSTNAME=$(hostname)
@@ -157,7 +155,7 @@ check_privileges() {
 }
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-# STEP 2.5: Check for existing agent for this hub
+# STEP 3: Check for existing agent for this hub
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 check_existing_agent() {
     if [ -f "$AGENT_BIN" ] || systemctl is-active --quiet "$AGENT_SERVICE" 2>/dev/null; then
@@ -182,7 +180,7 @@ check_existing_agent() {
 }
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-# STEP 3: Collect enrollment info
+# STEP 4: Collect enrollment info
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 collect_info() {
     read -r -p "Enter enrollment token: " ENROLLMENT_TOKEN </dev/tty
@@ -200,7 +198,7 @@ collect_info() {
 }
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-# STEP 4: Install dependencies
+# STEP 5: Install dependencies
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 install_dependencies() {
     echo ""
@@ -208,34 +206,26 @@ install_dependencies() {
 
     case "$OS" in
         linux)
-            if command -v apt-get &>/dev/null; then
-                apt-get update -qq && apt-get install -y -qq wireguard wireguard-tools curl jq openssh-server
-            elif command -v dnf &>/dev/null; then
-                dnf install -y -q wireguard-tools curl jq openssh-server
-            elif command -v yum &>/dev/null; then
-                yum install -y -q wireguard-tools curl jq openssh-server
-            else
-                echo "No supported package manager found (apt, dnf, yum)"
+            # WireGuard is in the kernel or the agent. Only the Hub's terminal needs something: an SSH server.
+            if ! command -v sshd &>/dev/null && ! [ -x /usr/sbin/sshd ]; then
+                if command -v apt-get &>/dev/null; then
+                    apt-get update -qq && apt-get install -y -qq openssh-server || true
+                elif command -v dnf &>/dev/null; then
+                    dnf install -y -q openssh-server || true
+                elif command -v yum &>/dev/null; then
+                    yum install -y -q openssh-server || true
+                else
+                    echo "   Install an SSH server to use the Hub's terminal on this node"
+                fi
+            fi
+            if ! command -v ip &>/dev/null; then
+                echo "The ip command is missing. Install iproute2 (or iproute) and try again."
                 exit 1
             fi
             ;;
         darwin)
-            if ! command -v brew &>/dev/null; then
-                echo "Homebrew required. Install from https://brew.sh"
-                exit 1
-            fi
             if ! docker info &>/dev/null && ! [ -d /Applications/Docker.app ] && ! command -v docker &>/dev/null; then
                 echo "   Docker isn't installed. This Mac can join, but runs no apps until it is: https://docs.docker.com/desktop/"
-            fi
-            BREW_INSTALL=()
-            command -v wg   &>/dev/null || BREW_INSTALL+=("wireguard-tools")
-            command -v curl &>/dev/null || BREW_INSTALL+=("curl")
-            command -v jq   &>/dev/null || BREW_INSTALL+=("jq")
-            if [ ${#BREW_INSTALL[@]} -gt 0 ]; then
-                if [ "$ARCH" = "x86_64" ]; then
-                    echo "   On an Intel Mac Homebrew may have to build these itself: allow 15 minutes"
-                fi
-                brew install "${BREW_INSTALL[@]}" < /dev/null
             fi
             ;;
     esac
@@ -245,7 +235,7 @@ install_dependencies() {
 }
 
 # The Hub's web terminal reaches the node over SSH on its VPN address, with
-# the key added in step 8. Desktop installs (Ubuntu desktop, macOS) don't run
+# the key added below. Desktop installs (Ubuntu desktop, macOS) don't run
 # an SSH server by default.
 enable_ssh_server() {
     case "$OS" in
@@ -266,93 +256,68 @@ enable_ssh_server() {
 }
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-# STEP 5: Generate WireGuard keys
+# STEP 6: Download the agent
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-generate_wireguard_keys() {
+# It isn't put in its place until the Hub has accepted this node: a mistyped
+# token must not touch an agent that is already here.
+NEW_AGENT=""
+download_agent() {
     echo ""
-    echo "Generating WireGuard keypair..."
-    WG_PRIVATE_KEY=$(wg genkey)
-    WG_PUBLIC_KEY=$(echo "$WG_PRIVATE_KEY" | wg pubkey)
-    echo "   Public key: $WG_PUBLIC_KEY"
-}
-
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-# STEP 6: Gather system info
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-gather_system_info() {
-    echo ""
-    echo "Gathering system information..."
+    echo "Downloading ASDL agent..."
 
     case "$OS" in
         linux)
-            CPU=$(nproc)
-            MEMORY=$(free -b | awk '/Mem:/{print $2}')
-            DISK=$(df -B1 / | awk 'NR==2{print $2}')
+            BINARY="asdl-agent-linux"
+            if [ "$ARCH" = "arm64" ]; then BINARY="asdl-agent-arm64-linux"; fi
+            mkdir -p /usr/local/bin
+            NEW_AGENT=$(mktemp /usr/local/bin/.asdl-agent.XXXXXX) # programs may not be allowed to run from /tmp
             ;;
         darwin)
-            CPU=$(sysctl -n hw.ncpu)
-            MEMORY=$(sysctl -n hw.memsize)
-            # BSD df has no -B1; -k reports 1024-byte blocks
-            DISK=$(df -k / | awk 'NR==2{print $2 * 1024}')
+            BINARY="asdl-agent-mac"
+            if [ "$ARCH" = "arm64" ]; then BINARY="asdl-agent-arm64-mac"; fi
+            NEW_AGENT=$(mktemp "${TMPDIR:-/tmp}/asdl-agent.XXXXXX")
             ;;
     esac
+    curl -fsSL "https://github.com/asadullahbro/asdl-agent/releases/latest/download/${BINARY}" -o "$NEW_AGENT"
+    chmod 755 "$NEW_AGENT"
+    echo "Downloaded $("$NEW_AGENT" version)"
+}
 
-    echo "   CPU: $CPU cores"
-    echo "   Memory: $((MEMORY / 1024 / 1024 / 1024)) GB"
-    echo "   Disk: $((DISK / 1024 / 1024 / 1024)) GB"
+install_agent() {
+    case "$OS" in
+        linux)
+            mv -f "$NEW_AGENT" "$AGENT_BIN"
+            ;;
+        darwin)
+            # It runs as root, so nobody else may be able to change it. A new file each time: macOS
+            # stops a program whose file is written over.
+            sudo mkdir -p /usr/local/bin
+            sudo install -o root -g wheel -m 755 "$NEW_AGENT" "${AGENT_BIN}.new"
+            sudo mv -f "${AGENT_BIN}.new" "$AGENT_BIN"
+            rm -f "$NEW_AGENT"
+            ;;
+    esac
+    NEW_AGENT=""
+    echo "Agent installed in $AGENT_BIN"
+}
+
+# Runs when the script ends early, whatever the reason
+clean_up() {
+    if [ -n "$NEW_AGENT" ]; then rm -f "$NEW_AGENT"; fi
+    if [ -n "${NODE_ID:-}" ]; then rollback; fi
 }
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-# STEP 7: Enroll with Hub
+# STEP 7: Enroll with the Hub
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+# The agent makes the WireGuard key, tells the Hub about this machine and prints
+# the Hub's answer as NODE_ID='...' and so on
 enroll_with_hub() {
     echo ""
     echo "Enrolling with hub..."
-
-    # Build the body with jq so values are escaped and numbers are never empty
-    ENROLL_BODY=$(jq -n \
-        --arg token "$ENROLLMENT_TOKEN" \
-        --arg hostname "$HOSTNAME" \
-        --arg wg_key "$WG_PUBLIC_KEY" \
-        --arg os "$OS" \
-        --arg arch "$ARCH" \
-        --arg ssh_user "$SSH_USER" \
-        --argjson cpu "${CPU:-0}" \
-        --argjson memory "${MEMORY:-0}" \
-        --argjson disk "${DISK:-0}" \
-        '{token: $token, hostname: $hostname, wireguard_public_key: $wg_key,
-          os: $os, arch: $arch, cpu: $cpu, memory_total: $memory,
-          disk_total: $disk, capabilities: ["docker"], ssh_user: $ssh_user}')
-
-    # No -f here: on an error we want the hub's message, not just the status code
-    HTTP_CODE=$(curl -sSL -o /tmp/asdl-enroll-response -w '%{http_code}' \
-        -X POST "${HUB_URL}/api/v1/enrollment/enroll" \
-        -H "Content-Type: application/json" \
-        -d "$ENROLL_BODY") || HTTP_CODE="000"
-    RESPONSE=$(cat /tmp/asdl-enroll-response 2>/dev/null || true)
-    rm -f /tmp/asdl-enroll-response
-
-    if [ "$HTTP_CODE" != "201" ] && [ "$HTTP_CODE" != "200" ]; then
-        echo "Enrollment failed (HTTP ${HTTP_CODE})."
-        ERROR_MSG=$(echo "$RESPONSE" | jq -r '.error // empty' 2>/dev/null || true)
-        echo "   ${ERROR_MSG:-$RESPONSE}"
-        exit 1
-    fi
-
-    NODE_ID=$(echo "$RESPONSE" | jq -r '.node_id')
-    ASSIGNED_IP=$(echo "$RESPONSE" | jq -r '.assigned_ip')
-    HUB_WG_PUBKEY=$(echo "$RESPONSE" | jq -r '.hub_wireguard_public_key')
-    HUB_WG_ENDPOINT=$(echo "$RESPONSE" | jq -r '.hub_wireguard_endpoint')
-    SSH_PUBLIC_KEY=$(echo "$RESPONSE" | jq -r '.ssh_public_key')
-    HUB_VPN_IP=$(echo "$RESPONSE" | jq -r '.hub_vpn_ip')
-    HUB_PORT=$(echo "$RESPONSE" | jq -r '.hub_port')
-    WG_NETWORK=$(echo "$RESPONSE" | jq -r '.wireguard_network // "10.100.0.0/24"')
-
-    if [ "$NODE_ID" = "null" ] || [ -z "$NODE_ID" ]; then
-        echo "Enrollment failed. Response was:"
-        echo "$RESPONSE"
-        exit 1
-    fi
+    ENROLLED=$(printf '%s' "$ENROLLMENT_TOKEN" | "$NEW_AGENT" enroll --hub-url "$HUB_URL" --hostname "$HOSTNAME" --ssh-user "$SSH_USER")
+    eval "$ENROLLED"
+    unset ENROLLED
 
     echo "Enrolled!"
     echo "   Assigned IP: $ASSIGNED_IP"
@@ -376,37 +341,7 @@ add_ssh_key() {
 }
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-# STEP 9: Download agent
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-download_agent() {
-    echo ""
-    echo "Downloading ASDL agent..."
-
-    case "$OS" in
-        linux)
-            BINARY="asdl-agent-linux"
-            if [ "$ARCH" = "arm64" ]; then BINARY="asdl-agent-arm64-linux"; fi
-            curl -fsSL "https://github.com/asadullahbro/asdl-agent/releases/latest/download/${BINARY}" \
-                -o "$AGENT_BIN"
-            chmod +x "$AGENT_BIN"
-            ;;
-        darwin)
-            BINARY="asdl-agent-mac"
-            if [ "$ARCH" = "arm64" ]; then BINARY="asdl-agent-arm64-mac"; fi
-            curl -fsSL "https://github.com/asadullahbro/asdl-agent/releases/latest/download/${BINARY}" \
-                -o /tmp/asdl-agent-tmp
-            # It runs as root, so nobody else may be able to change it
-            sudo mkdir -p /usr/local/bin
-            sudo install -o root -g wheel -m 755 /tmp/asdl-agent-tmp "$AGENT_BIN"
-            rm -f /tmp/asdl-agent-tmp
-            ;;
-    esac
-
-    echo "Agent downloaded to $AGENT_BIN"
-}
-
-# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-# STEP 9.5: Find a free port for the dashboard
+# STEP 9: Find a free port for the dashboard
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 find_dashboard_port() {
     echo ""
@@ -485,8 +420,8 @@ install_service() {
             cat > "/etc/systemd/system/${AGENT_SERVICE}.service" << EOF
 [Unit]
 Description=ASDL Agent (${HUB_SLUG})
-After=network.target wg-quick@${WG_IFACE}.service
-Wants=wg-quick@${WG_IFACE}.service
+After=network.target ${TUNNEL_SERVICE}.service
+Wants=${TUNNEL_SERVICE}.service
 
 [Service]
 Type=simple
@@ -584,30 +519,109 @@ EOF
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 # STEP 13: Bring up WireGuard
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+# The tunnel is a service of its own, so that updating or restarting the agent
+# doesn't cut off the apps here.
 start_wireguard() {
     echo ""
     echo "Starting WireGuard..."
 
     case "$OS" in
         linux)
-            systemctl enable "wg-quick@${WG_IFACE}" 2>/dev/null || true
-            systemctl start "wg-quick@${WG_IFACE}"
+            # Earlier installs ran it with wg-quick
+            systemctl disable --now "wg-quick@${WG_IFACE}" 2>/dev/null || true
+            cat > "/etc/systemd/system/${TUNNEL_SERVICE}.service" << EOF
+[Unit]
+Description=ASDL tunnel to the Hub (${HUB_SLUG})
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+ExecStart=${AGENT_BIN} tunnel run /etc/wireguard/${WG_IFACE}.conf
+Restart=always
+RestartSec=2
+User=root
+
+[Install]
+WantedBy=multi-user.target
+EOF
+            systemctl daemon-reload
+            systemctl enable "$TUNNEL_SERVICE"
+            systemctl restart "$TUNNEL_SERVICE"
             ;;
         darwin)
-            sudo route delete -net "${WG_NETWORK}" 2>/dev/null || true
-            sudo env PATH="$PATH" wg-quick down "/usr/local/etc/wireguard/${WG_IFACE}.conf" 2>/dev/null || true
-            sudo env PATH="$PATH" wg-quick up "/usr/local/etc/wireguard/${WG_IFACE}.conf"
-            if ! netstat -rn | grep -q utun; then
-                echo "Route not added by wg-quick, adding manually..."
-                TUNNEL=$(sudo wg show "${WG_IFACE}" 2>/dev/null | grep -o 'utun[0-9]*' | head -1)
-                if [ -n "$TUNNEL" ]; then
-                    sudo route add -net "${WG_NETWORK}" -interface "$TUNNEL" 2>/dev/null || true
-                fi
+            # Earlier installs ran it with wg-quick; it ends when its socket goes
+            OLD_TUNNEL=$(sudo cat "/var/run/wireguard/${WG_IFACE}.name" 2>/dev/null || true)
+            if [ -n "$OLD_TUNNEL" ]; then
+                sudo rm -f "/var/run/wireguard/${OLD_TUNNEL}.sock" "/var/run/wireguard/${WG_IFACE}.name"
             fi
+            TUNNEL_LABEL="website.asdl.tunnel.${HUB_SLUG}"
+            TUNNEL_PLIST="/Library/LaunchDaemons/${TUNNEL_LABEL}.plist"
+            sudo tee "$TUNNEL_PLIST" > /dev/null << EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
+  "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>${TUNNEL_LABEL}</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>${AGENT_BIN}</string>
+        <string>tunnel</string>
+        <string>run</string>
+        <string>/usr/local/etc/wireguard/${WG_IFACE}.conf</string>
+    </array>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>KeepAlive</key>
+    <true/>
+    <key>ThrottleInterval</key>
+    <integer>2</integer>
+    <key>StandardErrorPath</key>
+    <string>/var/log/${TUNNEL_SERVICE}.err</string>
+</dict>
+</plist>
+EOF
+            sudo chown root:wheel "$TUNNEL_PLIST"
+            sudo chmod 644 "$TUNNEL_PLIST"
+            load_daemon "$TUNNEL_LABEL" "$TUNNEL_PLIST"
             ;;
     esac
 
-    echo "WireGuard started — IP: $ASSIGNED_IP"
+    for _ in $(seq 20); do
+        if has_address; then
+            echo "WireGuard started — IP: $ASSIGNED_IP"
+            return
+        fi
+        sleep 1
+    done
+    echo "WireGuard did not start:"
+    case "$OS" in
+        linux) journalctl -u "$TUNNEL_SERVICE" -n 10 --no-pager || true ;;
+        darwin) sudo tail -n 10 "/var/log/${TUNNEL_SERVICE}.err" || true ;;
+    esac
+    exit 1
+}
+
+has_address() {
+    case "$OS" in
+        linux) ip -4 addr show | grep -F "inet ${ASSIGNED_IP}/" >/dev/null ;;
+        darwin) ifconfig | grep -F "inet ${ASSIGNED_IP} " >/dev/null ;;
+    esac
+}
+
+# load_daemon <label> <plist> (macOS)
+load_daemon() {
+    sudo launchctl bootout "system/$1" 2>/dev/null || true
+    # launchd may still be stopping the old one
+    for _ in 1 2 3 4 5 6 7 8; do
+        if sudo launchctl bootstrap system "$2" 2>/dev/null; then return; fi
+        sleep 2
+    done
+    echo "macOS did not start $1"
+    exit 1
 }
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -625,16 +639,7 @@ start_service() {
         darwin)
             PLIST_LABEL="website.asdl.agent.${HUB_SLUG}"
             PLIST_PATH="/Library/LaunchDaemons/${PLIST_LABEL}.plist"
-            sudo launchctl bootout "system/${PLIST_LABEL}" 2>/dev/null || true
-            # launchd may still be stopping the old one
-            for _ in 1 2 3 4 5; do
-                if sudo launchctl bootstrap system "$PLIST_PATH" 2>/dev/null; then break; fi
-                sleep 2
-            done
-            if ! sudo launchctl print "system/${PLIST_LABEL}" &>/dev/null; then
-                echo "macOS did not start the agent"
-                exit 1
-            fi
+            load_daemon "$PLIST_LABEL" "$PLIST_PATH"
             ;;
     esac
 
@@ -650,13 +655,12 @@ check_privileges
 check_existing_agent
 collect_info
 install_dependencies
-generate_wireguard_keys
-gather_system_info
-enroll_with_hub
-# From here on the Hub has a new node: undo everything if a later step fails
-trap rollback EXIT
-add_ssh_key
+# From here on, undo everything if a later step fails
+trap clean_up EXIT
 download_agent
+enroll_with_hub
+add_ssh_key
+install_agent
 find_dashboard_port
 save_agent_config
 install_service
