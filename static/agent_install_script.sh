@@ -98,7 +98,9 @@ detect_os() {
                 || whoami)
             ;;
         darwin)
-            if SSH_USER=$(logname 2>/dev/null) && [ -n "$SSH_USER" ]; then
+            if [ "$(id -u)" -ne 0 ]; then
+                SSH_USER=$(id -un)
+            elif SSH_USER=$(logname 2>/dev/null) && [ -n "$SSH_USER" ]; then
                 :
             elif SSH_USER=$(stat -f '%Su' /dev/console 2>/dev/null) && [ -n "$SSH_USER" ]; then
                 :
