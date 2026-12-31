@@ -3,6 +3,7 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"net/url"
 	"os"
 	"regexp"
@@ -989,7 +990,8 @@ func (e *env) whoami(c *client) error {
 	return nil
 }
 
-func (e *env) removeNode(c *client, name string, yes bool) error {
+// removeNode forgets a node. The Hub has an online node's agent uninstall itself first, unless keepAgent.
+func (e *env) removeNode(c *client, name string, yes, keepAgent bool) error {
 	n, err := c.findNode(name)
 	if err != nil {
 		return err
@@ -1000,7 +1002,10 @@ func (e *env) removeNode(c *client, name string, yes bool) error {
 		}
 		state := "offline"
 		if n.Online {
-			state = "ONLINE: its agent will be cut off from the Hub"
+			state = "ONLINE: its agent will be uninstalled from the machine"
+			if keepAgent {
+				state = "ONLINE: its agent will be cut off from the Hub"
+			}
 		}
 		fmt.Fprintf(e.out, "Remove %s (%s, %s)? Its WireGuard access, keys and history go too. [y/N] ", n.Hostname, n.VPNIP, state)
 		var answer string
@@ -1010,13 +1015,30 @@ func (e *env) removeNode(c *client, name string, yes bool) error {
 			return nil
 		}
 	}
-	if err := c.do("DELETE", "/nodes/"+n.ID, nil, nil); err != nil {
+	path := "/nodes/" + n.ID
+	if n.Online && !keepAgent {
+		path += "?uninstall=true"
+		fmt.Fprintln(e.out, "Uninstalling the agent; this can take up to 45 seconds...")
+		// Longer than the Hub waits for the agent.
+		slow := *c
+		slow.http = &http.Client{Timeout: 90 * time.Second}
+		c = &slow
+	}
+	var res struct {
+		Uninstalled bool   `json:"uninstalled"`
+		Note        string `json:"uninstall_note"` // older Hubs send neither
+	}
+	if err := c.do("DELETE", path, nil, &res); err != nil {
 		return err
 	}
-	fmt.Fprintf(e.out, "Removed %s.\n", n.Hostname)
-	if n.Online {
-		fmt.Fprintln(e.out, "Uninstall the agent on that machine: https://docs.asdl.online/hub/add-a-node/#remove-a-node")
+	if res.Uninstalled {
+		fmt.Fprintf(e.out, "Removed %s and uninstalled its agent. Docker, other containers and app data are still on the machine.\n", n.Hostname)
+		return nil
 	}
+	if res.Note == "" {
+		res.Note = "The agent is still on the machine. To remove it from the machine: sudo asdl-agent uninstall"
+	}
+	fmt.Fprintf(e.out, "Removed %s.\n%s\n", n.Hostname, res.Note)
 	return nil
 }
 

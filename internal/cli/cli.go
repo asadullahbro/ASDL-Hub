@@ -52,7 +52,8 @@ Nodes
   node set <node> parallel-jobs=N|auto
                               How many jobs (deploys, failovers) the node runs at once:
                               1 to 8, 1 for one at a time, auto for its hardware's share
-  node remove <node>          Forget a node for good (move its apps off first)
+  node remove <node>          Uninstall a node's agent and forget the node for good (move
+                              its apps off first) [--keep-agent leaves the agent installed]
 
 AI access (MCP)
   mcp scopes                  What each scope of an MCP token allows
@@ -255,18 +256,20 @@ func (e *env) run(cmd string, args []string) error {
 			return e.nodeSet(c, args[1], args[2:])
 		}
 		if len(args) < 2 || args[0] != "remove" {
-			return usageError{"expected asdl-hub node set <node> parallel-jobs=N|auto, or node remove <node> [--yes]"}
+			return usageError{"expected asdl-hub node set <node> parallel-jobs=N|auto, or node remove <node> [--keep-agent] [--yes]"}
 		}
-		yes := e.yes
+		yes, keepAgent := e.yes, false
 		var name string
 		for _, a := range args[1:] {
 			if a == "--yes" || a == "-y" {
 				yes = true
+			} else if a == "--keep-agent" {
+				keepAgent = true
 			} else {
 				name = a
 			}
 		}
-		return e.removeNode(c, name, yes)
+		return e.removeNode(c, name, yes, keepAgent)
 	case "outages":
 		if len(args) < 1 {
 			return usageError{"expected asdl-hub outages <node>"}
