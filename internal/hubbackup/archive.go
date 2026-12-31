@@ -81,6 +81,9 @@ type Header struct {
 	Schema    Schema `json:"schema"`
 }
 
+// FileName is what a backup made at that moment is called.
+func FileName(at time.Time) string { return "hub-" + at.UTC().Format("20060102-150405") + ".age" }
+
 // trailer is the last thing in a backup; without it the backup is incomplete.
 type trailer struct {
 	Rows map[string]int64 `json:"rows"`
@@ -166,9 +169,10 @@ func (t *tableWriter) Close() error { return t.flush(len(t.buf)) }
 // Archive is an opened backup. Its tables can be read once, in order.
 type Archive struct {
 	Header
-	tar  *tar.Reader
-	gz   *gzip.Reader
-	next *tar.Header // read ahead
+	KeyID string
+	tar   *tar.Reader
+	gz    *gzip.Reader
+	next  *tar.Header // read ahead
 }
 
 // Open decrypts a backup with the recovery key and checks that it was made by the Hub the key belongs to.
@@ -194,7 +198,7 @@ func Open(r io.Reader, recovery string) (*Archive, error) {
 	if err != nil {
 		return nil, damaged(err)
 	}
-	a := &Archive{tar: tar.NewReader(gz), gz: gz}
+	a := &Archive{KeyID: key.ID(), tar: tar.NewReader(gz), gz: gz}
 	first, err := a.tar.Next()
 	if err != nil {
 		return nil, damaged(err)

@@ -19,6 +19,7 @@ import {
   Github,
   Puzzle,
   Camera,
+  DatabaseBackup,
 } from 'lucide-react';
 
 const navigation: { name: string; href: string; icon: typeof Puzzle; adminOnly?: boolean; plugin?: boolean }[] = [
@@ -29,8 +30,9 @@ const navigation: { name: string; href: string; icon: typeof Puzzle; adminOnly?:
   { name: 'Jobs',        href: '/jobs',       icon: ListTodo },
   { name: 'Health',      href: '/health',     icon: Heart },
   { name: 'GitHub', href: '/github', icon: Github },
-  { name: 'Plugins', href: '/plugins', icon: Puzzle },
+  { name: 'Plugins', href: '/plugins', icon: Puzzle, adminOnly: true },
   { name: 'Snapshots', href: '/snapshots', icon: Camera, plugin: true }, // only while that plugin is on
+  { name: 'Backups', href: '/backups', icon: DatabaseBackup, plugin: true, adminOnly: true },
 ];
 
 const bottom = [

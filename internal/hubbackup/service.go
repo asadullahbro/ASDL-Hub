@@ -209,7 +209,7 @@ func (s *Service) make(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	b := models.HubBackup{Name: "hub-" + h.CreatedAt.Format("20060102-150405") + ".age", CreatedAt: h.CreatedAt, SizeBytes: info.Size(),
+	b := models.HubBackup{Name: FileName(h.CreatedAt), CreatedAt: h.CreatedAt, SizeBytes: info.Size(),
 		SHA256: hex.EncodeToString(sum.Sum(nil)), KeyID: key.ID(), HubVersion: s.Version, Copies: []models.BackupCopy{}}
 	if err := os.Rename(tmp.Name(), filepath.Join(s.Dir, b.Name)); err != nil {
 		return err
@@ -342,6 +342,9 @@ func (s *Service) send(b *models.HubBackup, nodeID string, kept string) (string,
 func (s *Service) deliver() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.running {
+		return // a newer one is on its way
+	}
 	list := s.backups()
 	for i := range list {
 		if s.follow(&list[i], i == 0) {

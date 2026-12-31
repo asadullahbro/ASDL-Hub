@@ -4,7 +4,9 @@ import { useEffect, useState } from 'react';
 import { api } from '../../lib/api';
 import { Project, Node, Plugin } from '../../types';
 import { Pagination } from '@/components/ui/Pagination';
-import { Box, Calendar, Package, Pencil, Plug, Puzzle, RefreshCw, Server, Trash2, X } from 'lucide-react';
+import { Box, Calendar, Package, Pencil, Plug, Plus, Puzzle, RefreshCw, Server, Trash2, X } from 'lucide-react';
+import { AddAppPlugin } from '@/components/plugins/AppPlugins';
+import { useAuth } from '@/components/providers/AuthProvider';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Button } from '@/components/ui/Button';
 import { Badge, StatusBadge } from '@/components/ui/Badge';
@@ -34,6 +36,8 @@ function envText(project: Project): string {
 }
 
 export default function ProjectsPage() {
+  const { user } = useAuth();
+  const canManage = user?.role === 'admin' || user?.role === 'operator';
   const [projects, setProjects] = useState<Project[]>([]);
   const [nodes, setNodes] = useState<Node[]>([]);
   const [loading, setLoading] = useState(true);
@@ -62,6 +66,7 @@ export default function ProjectsPage() {
 
   // Plugins, to show which are attached to each project
   const [plugins, setPlugins] = useState<Plugin[]>([]);
+  const [addingTo, setAddingTo] = useState<Project | null>(null);
 
   // Delete state
   const [deletingProject, setDeletingProject] = useState<Project | null>(null);
@@ -234,13 +239,13 @@ export default function ProjectsPage() {
                     </Row>
                   )}
                   <Row icon={Calendar}>{project.last_deployed ? new Date(project.last_deployed).toLocaleString() : 'never deployed'}</Row>
-                  {attached.length > 0 && (
+                  {(attached.length > 0 || canManage) && (
                     <Row icon={Puzzle}>
-                      <span className="flex flex-wrap gap-1">
+                      <span className="flex flex-wrap items-center gap-1">
                         {attached.map(pl => (
                           <Badge key={pl.id}>
                             {pl.name}
-                            <button
+                            {canManage && <button
                               title={`Remove ${pl.name} (redeploys ${project.name})`}
                               onClick={async () => {
                                 if (!confirm(`Remove ${pl.name} from ${project.name}? It is redeployed without it.`)) return;
@@ -254,9 +259,14 @@ export default function ProjectsPage() {
                               className="text-text-muted hover:text-status-red"
                             >
                               <X className="h-3 w-3" />
-                            </button>
+                            </button>}
                           </Badge>
                         ))}
+                        {canManage && (
+                          <button onClick={() => setAddingTo(project)} className="inline-flex items-center gap-1 text-accent hover:underline">
+                            <Plus className="h-3 w-3" /> Add plugin
+                          </button>
+                        )}
                       </span>
                     </Row>
                   )}
@@ -369,6 +379,18 @@ export default function ProjectsPage() {
             </span>
           </label>
         </Modal>
+      )}
+
+      {addingTo && (
+        <AddAppPlugin
+          project={addingTo}
+          plugins={plugins}
+          onClose={() => setAddingTo(null)}
+          onChange={async text => {
+            setNotice(text);
+            await loadData();
+          }}
+        />
       )}
 
       {deletingProject && (

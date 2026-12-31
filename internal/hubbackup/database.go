@@ -189,8 +189,8 @@ func Write(ctx context.Context, w io.Writer, dsn string, k Key, h Header) error 
 	return a.finish(end)
 }
 
-// Restore replaces everything in the database at dsn with the backup, or changes nothing if any of it fails.
-func (a *Archive) Restore(ctx context.Context, dsn string, now time.Time) error {
+// Restore replaces everything in the database at dsn with the backup (a file of size bytes), or changes nothing if any of it fails.
+func (a *Archive) Restore(ctx context.Context, dsn string, size int64, now time.Time) error {
 	conn, err := pgx.Connect(ctx, dsn)
 	if err != nil {
 		return err
@@ -278,6 +278,12 @@ func (a *Archive) Restore(ctx context.Context, dsn string, now time.Time) error 
 	if _, err := tx.Exec(ctx, `INSERT INTO settings (key, value, updated_at) VALUES ($1, $2, $3)
 		ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = EXCLUDED.updated_at`,
 		RestoredAtKey, now.UTC().Format(time.RFC3339), now); err != nil {
+		return err
+	}
+	// A backup can't list itself, and nodes delete what the Hub doesn't list. This one has just proven its worth.
+	if _, err := tx.Exec(ctx, `INSERT INTO hub_backups (name, created_at, size_bytes, sha256, key_id, hub_version, copies, alerted)
+		VALUES ($1, $2, $3, '', $4, $5, '[]', true) ON CONFLICT DO NOTHING`,
+		FileName(a.CreatedAt), a.CreatedAt, size, a.KeyID, a.HubVersion); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)

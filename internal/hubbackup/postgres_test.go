@@ -99,7 +99,7 @@ func TestRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := cut.Restore(context.Background(), toDSN, now); err == nil {
+	if err := cut.Restore(context.Background(), toDSN, 1, now); err == nil {
 		t.Fatal("restored a backup that was cut off")
 	}
 	if got := fingerprint(t, to); fmt.Sprint(got) != fmt.Sprint(before) {
@@ -110,17 +110,21 @@ func TestRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := a.Restore(context.Background(), toDSN, now); err != nil {
+	if err := a.Restore(context.Background(), toDSN, 1, now); err != nil {
 		t.Fatal(err)
 	}
 	got := fingerprint(t, to)
 	for table := range want {
-		if table != "settings" && got[table] != want[table] {
+		if table != "settings" && table != "hub_backups" && got[table] != want[table] {
 			t.Errorf("%s differs:\n%s\n=== want\n%s", table, got[table], want[table])
 		}
 	}
 	if len(got) != len(want) {
 		t.Errorf("%d tables, want %d", len(got), len(want))
+	}
+	var listed models.HubBackup
+	if to.First(&listed).Error != nil || listed.Name != hubbackup.FileName(now) || listed.KeyID != key.ID() {
+		t.Errorf("the backup it was restored from isn't listed, so nodes would delete it: %+v", listed)
 	}
 	var next int
 	to.Raw("SELECT nextval('odd')").Scan(&next)

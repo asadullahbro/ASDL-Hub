@@ -108,7 +108,7 @@ export default function SnapshotsPage() {
       ) : apps.length === 0 ? (
         <Card>
           <EmptyState>
-            No app has a plugin that can keep its data yet. Attach Redis to an app on the Plugins page, then turn snapshots on here.
+            No app has a plugin that can keep its data yet. Add Redis to an app under <Link className="text-accent hover:underline" href="/projects">Projects</Link>, then turn snapshots on here.
           </EmptyState>
         </Card>
       ) : (

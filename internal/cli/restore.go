@@ -37,7 +37,8 @@ func (e *env) restore(args []string) error {
 	if file == "" {
 		return usageError{"expected asdl-hub restore <backup file> [--check]"}
 	}
-	if _, err := os.Stat(file); err != nil {
+	info, err := os.Stat(file)
+	if err != nil {
 		return err
 	}
 	if !check {
@@ -118,16 +119,17 @@ func (e *env) restore(args []string) error {
 		return err
 	}
 	defer done()
-	if err := e.putBack(a, dir, string(current)); err != nil {
+	if err := e.putBack(a, info.Size(), dir, string(current)); err != nil {
 		return err
 	}
 	fmt.Fprintf(e.out, `
 %s The Hub is restored to %s.
 
   Sign in as before: %s
-  Nodes find it by themselves once the domain points here and UDP port %s is open.
-  One that doesn't, still uses the old address: restart its tunnel (sudo systemctl restart wg-quick@%s) or reboot it.
-  Until a node has reported, its apps are left alone, not started elsewhere: they may still be running there.
+
+  Now, once the domain points here and UDP port %s is open, restart each node, or only its tunnel:
+    sudo systemctl restart wg-quick@%s
+  Until then a node keeps looking for the old server. Its apps go on running, and are not started elsewhere meanwhile.
 `, ok, a.CreatedAt.UTC().Format("2 January 2006, 15:04 UTC"), hubbackup.EnvValue(a.Env, "PUBLIC_URL"), hubbackup.EnvValue(a.Env, "WG_PORT"), a.Interface)
 	return nil
 }
@@ -199,7 +201,7 @@ func command(name string, args ...string) error {
 }
 
 // putBack does the restore. Until the database is in, a failure leaves this Hub as it was, and starts it again.
-func (e *env) putBack(a *hubbackup.Archive, dir, current string) (err error) {
+func (e *env) putBack(a *hubbackup.Archive, size int64, dir, current string) (err error) {
 	const service = "asdl-hub"
 	step := func(text string) { fmt.Fprintf(e.out, "➜ %s\n", text) }
 	step("Stopping the Hub")
@@ -229,7 +231,7 @@ func (e *env) putBack(a *hubbackup.Archive, dir, current string) (err error) {
 		return err
 	}
 	step("Restoring the database")
-	err = a.Restore(ctx, dsn, time.Now())
+	err = a.Restore(ctx, dsn, size, time.Now())
 	if stopErr := stop(); err == nil && stopErr != nil {
 		fmt.Fprintf(e.out, "  the database didn't stop cleanly: %v\n", stopErr)
 	}

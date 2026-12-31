@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { Camera, Download, Puzzle, Settings as SettingsIcon } from 'lucide-react';
+import { Camera, DatabaseBackup, Download, Puzzle, Settings as SettingsIcon } from 'lucide-react';
 import { BRAND_PATHS, BrandIcon } from '@/components/plugins/BrandIcons';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -19,11 +19,14 @@ const ACCESS: Record<string, string> = {
 
 const failed = (err: unknown) => (err instanceof Error ? err.message : 'Something went wrong');
 
+const ICONS: Record<string, typeof Puzzle> = { snapshots: Camera, 'hub-backup': DatabaseBackup };
+
 function PluginIcon({ id }: { id: string }) {
   const brand = BRAND_PATHS[id];
+  const Icon = ICONS[id] ?? Puzzle;
   return (
     <div className="h-9 w-9 rounded-md border border-border bg-surface-hover flex items-center justify-center flex-shrink-0 text-text-primary">
-      {brand ? <BrandIcon path={brand} className="h-5 w-5" /> : id === 'snapshots' ? <Camera className="h-5 w-5" /> : <Puzzle className="h-5 w-5" />}
+      {brand ? <BrandIcon path={brand} className="h-5 w-5" /> : <Icon className="h-5 w-5" />}
     </div>
   );
 }
@@ -108,7 +111,6 @@ export function HubPluginCards({ plugins, onChange }: { plugins: HubPlugin[]; on
               <div className="min-w-0">
                 <div className="text-sm font-semibold text-text-primary flex flex-wrap items-center gap-2">
                   {p.name}
-                  <Badge tone="accent">for the Hub</Badge>
                   {p.installed && (
                     p.running ? <Badge tone={p.info?.ready ? 'success' : 'warning'}>{p.info?.ready ? 'running' : 'needs setup'}</Badge>
                       : <Badge tone={p.enabled ? 'danger' : 'neutral'}>{p.enabled ? 'not running' : 'turned off'}</Badge>

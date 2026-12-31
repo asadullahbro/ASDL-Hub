@@ -45,7 +45,7 @@ import {
   Passkey,
 } from '@/types';
 
-const API_BASE = typeof window !== 'undefined'
+export const API_BASE = typeof window !== 'undefined'
     ? `${window.location.origin}/api/v1`
     : '/api/v1';
 
