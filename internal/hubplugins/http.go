@@ -127,6 +127,10 @@ func (m *Manager) act(c *gin.Context, work func(ctx context.Context, id string) 
 		if errors.Is(err, errNotInstalled) {
 			status = http.StatusNotFound
 		}
+		var ask pluginsdk.NeedsYes
+		if errors.As(err, &ask) {
+			status = http.StatusConflict // the dashboard asks, and sends it again with "confirmed"
+		}
 		c.JSON(status, gin.H{"error": err.Error()})
 		return
 	}
@@ -154,7 +158,8 @@ func (m *Manager) Enabled(c *gin.Context) {
 	m.act(c, func(_ context.Context, id string) error { return m.setEnabled(id, *req.Enabled) })
 }
 
-// Settings handles PUT /hub-plugins/:id/settings {"settings": {key: value}}.
+// Settings handles PUT /hub-plugins/:id/settings {"settings": {key: value}, "confirmed": bool}. It answers 409 when the
+// plugin wants the admin to agree to something first.
 func (m *Manager) Settings(c *gin.Context) {
 	var req pluginsdk.SaveRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -164,6 +169,6 @@ func (m *Manager) Settings(c *gin.Context) {
 	m.act(c, func(ctx context.Context, id string) error {
 		ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()
-		return m.configure(ctx, id, req.Settings)
+		return m.configure(ctx, id, req.Settings, req.Confirmed)
 	})
 }

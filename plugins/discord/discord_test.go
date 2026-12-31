@@ -341,7 +341,7 @@ func TestAlertButtons(t *testing.T) {
 }
 
 func (e *env) save(token, users string) (map[string]string, error) {
-	return e.bot.Save(context.Background(), map[string]string{"token": token, "allowed_users": users})
+	return e.bot.Save(context.Background(), map[string]string{"token": token, "allowed_users": users}, false)
 }
 
 func TestConnectAndStartAgain(t *testing.T) {
@@ -364,21 +364,47 @@ func TestConnectAndStartAgain(t *testing.T) {
 	}
 }
 
-func TestConnectRefusesABotInUse(t *testing.T) {
-	for name, set := range map[string]func(*env){
-		"another address":     func(e *env) { e.app.InteractionsEndpointURL = "https://other.example.com" },
-		"other commands":      func(e *env) { e.existing = `[{"name":"roast"}]` },
-		"a command like ours": func(e *env) { e.existing = `[{"name":"status"}]` },
+func TestABotInUseIsOnlyTakenOverWhenConfirmed(t *testing.T) {
+	const elsewhere = "https://other.example.com"
+	for says, set := range map[string]func(*env){
+		"another address": func(e *env) { e.app.InteractionsEndpointURL = elsewhere },
+		"/roast":          func(e *env) { e.existing = `[{"name":"roast"}]` },
+		"/status":         func(e *env) { e.existing = `[{"name":"status"}]` },
 	} {
 		e := newEnv(t)
 		set(e)
-		if _, err := e.save("tok", owner); err == nil || e.bot.current() != nil {
-			t.Errorf("%s: accepted", name)
+		_, err := e.save("tok", owner)
+		var ask pluginsdk.NeedsYes
+		if !errors.As(err, &ask) || !strings.Contains(err.Error(), says) || e.bot.current() != nil {
+			t.Errorf("%s: got %v", says, err)
 		}
 		for _, r := range e.requests {
 			if r.Method != "GET" {
-				t.Errorf("%s: the other bot was changed: %+v", name, r)
+				t.Errorf("%s: the other bot was changed without asking: %+v", says, r)
 			}
+		}
+
+		yes := func() error {
+			_, err := e.bot.Save(context.Background(), map[string]string{"token": "tok", "allowed_users": owner}, true)
+			return err
+		}
+		// If it then fails, the other bot is left as it was: its address is put back and its commands never go.
+		e.fail, e.requests = "PUT /applications/999/commands", nil
+		if yes() == nil || e.bot.current() != nil {
+			t.Errorf("%s: a failure was ignored", says)
+		}
+		last := e.requests[len(e.requests)-1]
+		if last.Method != "PATCH" || !strings.Contains(last.Body, `"`+e.app.InteractionsEndpointURL+`"`) {
+			t.Errorf("%s: the address was not put back: %+v", says, last)
+		}
+		for _, r := range e.requests {
+			if r.Method == "PUT" && r.Body == "[]" {
+				t.Errorf("%s: the other bot's commands were deleted", says)
+			}
+		}
+		e.fail = ""
+		if err := yes(); err != nil || e.bot.current() == nil {
+			t.Errorf("%s: confirmed, but: %v", says, err)
 		}
 	}
 }

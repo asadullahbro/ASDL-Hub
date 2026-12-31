@@ -19,8 +19,8 @@ type Plugin interface {
 	// Start hands over the saved settings. It runs once, before anything else.
 	Start(Start) error
 	// Save checks and applies new settings, and returns what to remember with them. After an error the old settings
-	// must still apply.
-	Save(ctx context.Context, settings map[string]string) (state map[string]string, err error)
+	// must still apply. It may return a NeedsYes; if the admin agrees, it is called again with confirmed set.
+	Save(ctx context.Context, settings map[string]string, confirmed bool) (state map[string]string, err error)
 	// Remove undoes what the plugin set up elsewhere, before it is removed.
 	Remove(ctx context.Context) error
 	Info() Info
@@ -74,6 +74,9 @@ func Do(ctx context.Context, client *http.Client, method, path string, in, out a
 		if json.Unmarshal(raw, &e) != nil || e.Error == "" {
 			e.Error = fmt.Sprintf("answered %d", resp.StatusCode)
 		}
+		if e.Confirm {
+			return NeedsYes(e.Error)
+		}
 		return errors.New(e.Error)
 	}
 	if out == nil {
@@ -87,7 +90,8 @@ func Reply(w http.ResponseWriter, v any, err error) {
 	w.Header().Set("Content-Type", "application/json")
 	if err != nil {
 		w.WriteHeader(http.StatusUnprocessableEntity)
-		v = ErrorReply{Error: err.Error()}
+		var ask NeedsYes
+		v = ErrorReply{Error: err.Error(), Confirm: errors.As(err, &ask)}
 	}
 	json.NewEncoder(w).Encode(v)
 }
@@ -114,7 +118,7 @@ func Handler(p Plugin) http.Handler {
 	mux.HandleFunc("PUT /settings", func(w http.ResponseWriter, r *http.Request) {
 		var s SaveRequest
 		if read(w, r, &s) {
-			state, err := p.Save(r.Context(), s.Settings)
+			state, err := p.Save(r.Context(), s.Settings, s.Confirmed)
 			Reply(w, SaveReply{State: state}, err)
 		}
 	})

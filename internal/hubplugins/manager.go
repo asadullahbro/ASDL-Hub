@@ -272,7 +272,7 @@ func (m *Manager) remove(ctx context.Context, id string) error {
 }
 
 // configure checks new settings with the plugin and saves them. A secret left empty or masked keeps its value.
-func (m *Manager) configure(ctx context.Context, id string, given map[string]string) error {
+func (m *Manager) configure(ctx context.Context, id string, given map[string]string, confirmed bool) error {
 	m.change.Lock()
 	defer m.change.Unlock()
 	rec := m.load(id)
@@ -299,7 +299,7 @@ func (m *Manager) configure(ctx context.Context, id string, given map[string]str
 		settings[f.Key] = v
 	}
 	var reply pluginsdk.SaveReply
-	if err := pluginsdk.Do(ctx, p.client, http.MethodPut, "/settings", pluginsdk.SaveRequest{Settings: settings}, &reply); err != nil {
+	if err := pluginsdk.Do(ctx, p.client, http.MethodPut, "/settings", pluginsdk.SaveRequest{Settings: settings, Confirmed: confirmed}, &reply); err != nil {
 		return err
 	}
 	rec.Settings, rec.State = toVars(settings), toVars(reply.State)

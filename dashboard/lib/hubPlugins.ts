@@ -50,6 +50,7 @@ const send = async (method: string, path: string, body?: unknown) => {
   return list;
 };
 
+// Saving settings fails with status 409 when the plugin has a question first; "confirmed" is the yes.
 // Every change answers with the new list.
 export const hubPluginApi = {
   list: (refresh = false) => request<HubPluginList>(`/hub-plugins${refresh ? '?refresh=1' : ''}`),
@@ -57,6 +58,6 @@ export const hubPluginApi = {
   install: (id: string) => send('POST', on(id, '/install')),
   update: (id: string) => send('POST', on(id, '/update')),
   setEnabled: (id: string, enabled: boolean) => send('PUT', on(id, '/enabled'), { enabled }),
-  save: (id: string, settings: Record<string, string>) => send('PUT', on(id, '/settings'), { settings }),
+  save: (id: string, settings: Record<string, string>, confirmed = false) => send('PUT', on(id, '/settings'), { settings, confirmed }),
   remove: (id: string) => send('DELETE', on(id)),
 };

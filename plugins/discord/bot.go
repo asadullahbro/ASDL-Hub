@@ -98,7 +98,7 @@ func parseUsers(list string) ([]string, error) {
 	return users, nil
 }
 
-func (b *Bot) Save(ctx context.Context, settings map[string]string) (map[string]string, error) {
+func (b *Bot) Save(ctx context.Context, settings map[string]string, confirmed bool) (map[string]string, error) {
 	users, err := parseUsers(settings["allowed_users"])
 	if err != nil {
 		return nil, err
@@ -109,15 +109,15 @@ func (b *Bot) Save(ctx context.Context, settings map[string]string) (map[string]
 		changed.AllowedUsers = users
 		next = &changed
 		b.use(next)
-	} else if next, err = b.connect(ctx, settings["token"], users); err != nil {
+	} else if next, err = b.connect(ctx, settings["token"], users, confirmed); err != nil {
 		return nil, err
 	}
 	return map[string]string{"app_id": next.AppID, "name": next.Name, "public_key": next.PublicKey}, nil
 }
 
-// connect points a Discord application at this Hub and gives it our commands. It refuses an application that is
-// already used for something else, because that would replace its commands.
-func (b *Bot) connect(ctx context.Context, token string, users []string) (*connection, error) {
+// connect points a Discord application at this Hub and gives it our commands. An application that is already
+// used for something else is only taken over once that is confirmed, because it loses its own commands.
+func (b *Bot) connect(ctx context.Context, token string, users []string, confirmed bool) (*connection, error) {
 	if b.publicURL == "" {
 		return nil, errors.New("Discord can only reach a Hub with an https address")
 	}
@@ -126,9 +126,6 @@ func (b *Bot) connect(ctx context.Context, token string, users []string) (*conne
 	if err := b.request(ctx, token, http.MethodGet, "/applications/@me", nil, &app); err != nil {
 		return nil, err
 	}
-	if app.InteractionsEndpointURL != "" && app.InteractionsEndpointURL != endpoint {
-		return nil, fmt.Errorf("%s already sends its commands to another address; make a new Discord application for the Hub", app.Name)
-	}
 	var existing []struct {
 		Name string `json:"name"`
 	}
@@ -136,10 +133,14 @@ func (b *Bot) connect(ctx context.Context, token string, users []string) (*conne
 		return nil, err
 	}
 	// Commands without our endpoint belong to a bot that is running somewhere, even if a name matches one of ours.
+	var lost []string
 	for _, e := range existing {
 		if !isOurs(e.Name) || app.InteractionsEndpointURL != endpoint {
-			return nil, fmt.Errorf("%s already has its own commands (/%s); make a new Discord application for the Hub", app.Name, e.Name)
+			lost = append(lost, "/"+e.Name)
 		}
+	}
+	if elsewhere := app.InteractionsEndpointURL != "" && app.InteractionsEndpointURL != endpoint; !confirmed && (elsewhere || len(lost) > 0) {
+		return nil, inUse(app.Name, lost, elsewhere)
 	}
 	old := b.current()
 	next := &connection{Token: token, AppID: app.ID, Name: app.Name, PublicKey: app.VerifyKey, AllowedUsers: users}
@@ -150,8 +151,11 @@ func (b *Bot) connect(ctx context.Context, token string, users []string) (*conne
 		err = b.request(ctx, token, http.MethodPut, "/applications/"+app.ID+"/commands", commands, nil)
 	}
 	if err != nil {
-		if old == nil || old.AppID != app.ID {
-			b.release(next)
+		// Its commands are only replaced by the last step, so the address is all there is to put back.
+		undo, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		defer cancel()
+		if e := b.request(undo, token, http.MethodPatch, "/applications/@me", obj{"interactions_endpoint_url": app.InteractionsEndpointURL}, nil); e != nil {
+			log.Printf("could not put back the address of %s: %v", app.Name, e)
 		}
 		b.use(old)
 		return nil, err
@@ -160,6 +164,21 @@ func (b *Bot) connect(ctx context.Context, token string, users []string) (*conne
 		b.release(old)
 	}
 	return next, nil
+}
+
+// inUse asks whether to take over an application that something else uses.
+func inUse(name string, commands []string, elsewhere bool) error {
+	text := name + " is already used by another bot. "
+	if n := len(commands); n > 0 {
+		if n > 10 {
+			commands = append(commands[:10:10], fmt.Sprintf("%d more", n-10))
+		}
+		text += "Its commands (" + strings.Join(commands, ", ") + ") will be replaced by the Hub's. "
+	}
+	if elsewhere {
+		text += "It sends commands to another address now; they will come to this Hub instead. "
+	}
+	return pluginsdk.NeedsYes(text + "If that bot is still running, its commands stop working, and removing this plugin doesn't bring them back.")
 }
 
 // release takes our commands and endpoint off a Discord application.

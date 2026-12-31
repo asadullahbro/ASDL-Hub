@@ -2,12 +2,12 @@
   "id": "discord",
   "name": "Discord bot",
   "description": "Check on apps, read logs, redeploy and roll back from Discord, with buttons on alerts. Answers are only visible to the person who asked.",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "api": 1,
   "scopes": ["read", "logs", "deploy"],
   "public": true,
   "setup": [
-    "Make a new application at https://discord.com/developers/applications. Don't reuse a bot you already run.",
+    "Make a new application at https://discord.com/developers/applications. If you reuse a bot, the Hub's commands replace its own.",
     "On its Bot page, choose Reset Token and copy the token.",
     "In Discord, turn on Developer Mode (Settings → Advanced), then right-click your name → Copy User ID."
   ],

@@ -38,7 +38,10 @@ type fakePlugin struct {
 }
 
 func (p *fakePlugin) Start(s pluginsdk.Start) error { p.start = s; return nil }
-func (p *fakePlugin) Save(_ context.Context, s map[string]string) (map[string]string, error) {
+func (p *fakePlugin) Save(_ context.Context, s map[string]string, confirmed bool) (map[string]string, error) {
+	if s["token"] == "taken" && !confirmed {
+		return nil, pluginsdk.NeedsYes("replace it?")
+	}
 	if s["token"] == "bad" {
 		return nil, errors.New("bad token")
 	}
@@ -229,7 +232,7 @@ func TestSettings(t *testing.T) {
 	e := newEnv(t)
 	e.mustInstall()
 	set := func(token string) error {
-		return e.configure(context.Background(), "fake", map[string]string{"token": token, "other": "x"})
+		return e.configure(context.Background(), "fake", map[string]string{"token": token, "other": "x"}, false)
 	}
 	if err := set(""); err == nil || !strings.Contains(err.Error(), "Token is required") {
 		t.Errorf("empty: %v", err)
@@ -304,7 +307,7 @@ func TestStartsAgainAfterACrash(t *testing.T) {
 func TestUpdate(t *testing.T) {
 	e := newEnv(t)
 	e.mustInstall()
-	if err := e.configure(context.Background(), "fake", map[string]string{"token": "t"}); err != nil {
+	if err := e.configure(context.Background(), "fake", map[string]string{"token": "t"}, false); err != nil {
 		t.Fatal(err)
 	}
 	good := e.program
@@ -331,7 +334,7 @@ func TestUpdate(t *testing.T) {
 func TestTurnOffAndRemove(t *testing.T) {
 	e := newEnv(t)
 	e.mustInstall()
-	e.configure(context.Background(), "fake", map[string]string{"token": "t"})
+	e.configure(context.Background(), "fake", map[string]string{"token": "t"}, false)
 	if n := len(e.Channels()); n != 1 {
 		t.Errorf("%d channel types, want 1", n)
 	}
@@ -462,5 +465,25 @@ func TestBuiltin(t *testing.T) {
 	}
 	if n != 1 {
 		t.Errorf("listed %d times", n)
+	}
+}
+
+func TestSettingsThatNeedAYes(t *testing.T) {
+	e := newEnv(t)
+	e.mustInstall()
+	put := func(body string) *httptest.ResponseRecorder {
+		c, w := testutil.NewContext("PUT", "/", body)
+		c.Params = gin.Params{{Key: "id", Value: "fake"}}
+		e.Settings(c)
+		return w
+	}
+	if w := put(`{"settings":{"token":"taken"}}`); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "replace it?") || len(e.load("fake").Settings) != 0 {
+		t.Errorf("unconfirmed: %d %s", w.Code, w.Body)
+	}
+	if w := put(`{"settings":{"token":"bad"},"confirmed":true}`); w.Code != http.StatusUnprocessableEntity {
+		t.Errorf("a real error: %d %s", w.Code, w.Body)
+	}
+	if w := put(`{"settings":{"token":"taken"},"confirmed":true}`); w.Code != http.StatusOK || toMap(e.load("fake").Settings)["token"] != "taken" {
+		t.Errorf("confirmed: %d %s", w.Code, w.Body)
 	}
 }

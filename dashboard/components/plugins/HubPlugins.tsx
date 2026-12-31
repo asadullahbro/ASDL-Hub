@@ -7,6 +7,7 @@ import { BRAND_PATHS, BrandIcon } from '@/components/plugins/BrandIcons';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Field, Modal, inputClass } from '@/components/ui/Modal';
+import { ApiError } from '@/lib/api';
 import { HubPlugin, HubPluginList, hubPluginApi } from '@/lib/hubPlugins';
 
 const ACCESS: Record<string, string> = {
@@ -46,7 +47,7 @@ function Step({ text }: { text: string }) {
   );
 }
 
-type Dialog = { kind: 'install' | 'settings' | 'remove' | 'update'; id: string } | null;
+type Dialog = { kind: 'install' | 'settings' | 'confirm' | 'remove' | 'update'; id: string } | null;
 
 // HubPluginCards shows plugins of the Hub itself, and installs, sets up, updates and removes them.
 export function HubPluginCards({ plugins, onChange }: { plugins: HubPlugin[]; onChange: (list: HubPluginList, notice: string) => void }) {
@@ -72,6 +73,7 @@ export function HubPluginCards({ plugins, onChange }: { plugins: HubPlugin[]; on
       onChange(list, notice);
       after?.(list);
     } catch (err) {
+      if (err instanceof ApiError && err.status === 409) setDialog({ kind: 'confirm', id: p.id });
       setError({ id: p.id, text: failed(err) });
       // An on/off switch may have changed something even though it failed.
       hubPluginApi.list().then(list => onChange(list, '')).catch(() => {});
@@ -85,6 +87,8 @@ export function HubPluginCards({ plugins, onChange }: { plugins: HubPlugin[]; on
     setDialog(null);
     setError(null);
   };
+
+  const save = (p: HubPlugin, confirmed = false) => run(p, () => hubPluginApi.save(p.id, values, confirmed), `${p.name} saved.`);
 
   const install = (p: HubPlugin) =>
     run(p, () => hubPluginApi.install(p.id), `${p.name} installed.`, list => {
@@ -155,11 +159,14 @@ export function HubPluginCards({ plugins, onChange }: { plugins: HubPlugin[]; on
 
       {dialog && current && (
         <Modal
-          title={{ install: `Install ${current.name}?`, settings: current.name, remove: `Remove ${current.name}?`, update: `Update ${current.name} to ${current.update}?` }[dialog.kind]}
+          title={{ install: `Install ${current.name}?`, settings: current.name, confirm: 'Continue anyway?', remove: `Remove ${current.name}?`, update: `Update ${current.name} to ${current.update}?` }[dialog.kind]}
           onClose={close}
           footer={
             <>
-              <Button variant="ghost" disabled={!!busy} onClick={close}>Cancel</Button>
+              {dialog.kind === 'confirm'
+                ? <Button variant="ghost" disabled={!!busy} onClick={() => { setError(null); setDialog({ kind: 'settings', id: current.id }); }}>Back</Button>
+                : <Button variant="ghost" disabled={!!busy} onClick={close}>Cancel</Button>}
+              {dialog.kind === 'confirm' && <Button variant="danger" loading={!!busy} disabled={!!busy} onClick={() => save(current, true)}>Continue anyway</Button>}
               {dialog.kind === 'install' && <Button variant="primary" loading={!!busy} disabled={!!busy} onClick={() => install(current)}>Install</Button>}
               {dialog.kind === 'update' && (
                 <Button variant="primary" loading={!!busy} disabled={!!busy} onClick={() => run(current, () => hubPluginApi.update(current.id), `${current.name} updated.`)}>Update</Button>
@@ -168,7 +175,7 @@ export function HubPluginCards({ plugins, onChange }: { plugins: HubPlugin[]; on
                 <Button variant="danger" loading={!!busy} disabled={!!busy} onClick={() => run(current, () => hubPluginApi.remove(current.id), `${current.name} removed.`)}>Remove</Button>
               )}
               {dialog.kind === 'settings' && (
-                <Button variant="primary" loading={!!busy} disabled={!!busy} onClick={() => run(current, () => hubPluginApi.save(current.id, values), `${current.name} saved.`)}>Save</Button>
+                <Button variant="primary" loading={!!busy} disabled={!!busy} onClick={() => save(current)}>Save</Button>
               )}
             </>
           }
@@ -192,7 +199,7 @@ export function HubPluginCards({ plugins, onChange }: { plugins: HubPlugin[]; on
           )}
           {dialog.kind === 'remove' && <p className="text-xs text-text-secondary">{current.remove_note ?? 'Its program and its settings are deleted from the Hub.'}</p>}
           {dialog.kind === 'settings' && (
-            <form className="space-y-4" onSubmit={e => { e.preventDefault(); if (!busy) run(current, () => hubPluginApi.save(current.id, values), `${current.name} saved.`); }}>
+            <form className="space-y-4" onSubmit={e => { e.preventDefault(); if (!busy) save(current); }}>
               {!current.info?.ready && !!current.setup?.length && (
                 <ol className="list-decimal pl-4 space-y-1 text-xs text-text-secondary">{current.setup.map(s => <Step key={s} text={s} />)}</ol>
               )}
@@ -211,7 +218,7 @@ export function HubPluginCards({ plugins, onChange }: { plugins: HubPlugin[]; on
               <button type="submit" hidden />
             </form>
           )}
-          {error?.id === current.id && <p className="text-xs text-status-red">{error.text}</p>}
+          {error?.id === current.id && <p className={`text-xs ${dialog.kind === 'confirm' ? 'text-text-secondary' : 'text-status-red'}`}>{error.text}</p>}
         </Modal>
       )}
     </>

@@ -153,6 +153,8 @@ type EventField struct {
 type (
 	SaveRequest struct {
 		Settings map[string]string `json:"settings"`
+		// Confirmed is set when the admin was shown a NeedsYes and chose to go on.
+		Confirmed bool `json:"confirmed,omitempty"`
 	}
 	SaveReply struct {
 		State map[string]string `json:"state"`
@@ -168,5 +170,12 @@ type (
 	}
 	ErrorReply struct {
 		Error string `json:"error"`
+		// Confirm marks an error that is a question: see NeedsYes.
+		Confirm bool `json:"confirm,omitempty"`
 	}
 )
+
+// NeedsYes is what Save returns when it can go on, but only if the admin agrees to what the text says.
+type NeedsYes string
+
+func (n NeedsYes) Error() string { return string(n) }
