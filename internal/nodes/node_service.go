@@ -559,9 +559,10 @@ func (s *NodeService) sweepOffline(now, started time.Time) {
 
 // Remove handles DELETE /nodes/:id: forgets a node for good. Its WireGuard
 // peers are removed (so an agent still running there is cut off), and so is
-// everything recorded against it: SSH keys, enrollment token, containers,
-// heartbeats and jobs. A node that still runs apps can't be removed; move
-// them first. With ?uninstall=true an online node's agent is first asked to
+// everything it needs to be a node: SSH keys, enrollment token, containers,
+// heartbeat and waiting jobs. Its history stays until someone deletes it or
+// gives it to the machine added again (see removed_nodes.go). A node that
+// still runs apps can't be removed; move them first. With ?uninstall=true an online node's agent is first asked to
 // uninstall itself; the node is removed whether that works or not.
 func (s *NodeService) Remove(c *gin.Context, removePeers func(publicKey, vpnIP string) error) {
 	var node models.Node
@@ -648,12 +649,10 @@ func (s *NodeService) Remove(c *gin.Context, removePeers func(publicKey, vpnIP s
 	s.db.Delete(&models.EnrollmentToken{}, "used_by = ?", node.ID)
 	s.db.Unscoped().Delete(&models.Container{}, "node_id = ?", node.ID)
 	s.db.Delete(&models.Heartbeat{}, "node_id = ?", node.ID)
-	s.db.Delete(&models.NodeOutage{}, "node_id = ?", node.ID)
-	s.db.Unscoped().Delete(&models.Job{}, "node_id = ?", node.ID)
+	// Finished jobs, outages and graphs stay, for when the machine is added again (see removed_nodes.go)
+	s.db.Unscoped().Delete(&models.Job{}, "node_id = ? AND status IN ?", node.ID, []string{models.JobStatusPending, models.JobStatusRunning})
 	s.db.Delete(&models.Setting{}, "key = ? AND value = ?", "master_node_id", node.ID)
-	// Unscoped: a soft-deleted row would keep holding its VPN IP under the
-	// unique index, and the next enrollment given that IP would fail.
-	if err := s.db.Unscoped().Delete(&node).Error; err != nil {
+	if err := forget(s.db, &node); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}

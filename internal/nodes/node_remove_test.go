@@ -15,7 +15,7 @@ import (
 func TestRemoveNode(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	db := testutil.NewDB(t, &models.Node{}, &models.Project{}, &models.WireGuardPeer{}, &models.NodeSSHKey{},
-		&models.Heartbeat{}, &models.Job{}, &models.Setting{}, &models.EnrollmentToken{}, &models.Container{})
+		&models.Heartbeat{}, &models.Job{}, &models.Setting{}, &models.EnrollmentToken{}, &models.Container{}, &models.RemovedNode{})
 	db.Create(&models.Node{ID: "busy", Hostname: "busy", VPNIP: "10.0.0.2"})
 	db.Create(&models.Node{ID: "old", Hostname: "old", VPNIP: "10.0.0.3"})
 	db.Create(&models.Project{ID: "p1", Name: "api", NodeID: "busy"})
@@ -55,13 +55,18 @@ func TestRemoveNode(t *testing.T) {
 		t.Error("node only soft-deleted; its VPN IP stays taken")
 	}
 	for name, model := range map[string]any{
-		"jobs": &models.Job{}, "SSH keys": &models.NodeSSHKey{}, "containers": &models.Container{},
+		"SSH keys": &models.NodeSSHKey{}, "containers": &models.Container{},
 		"WireGuard peers": &models.WireGuardPeer{},
 	} {
 		db.Unscoped().Model(model).Where("node_id = ?", "old").Count(&n)
 		if n != 0 {
 			t.Errorf("%s left for removed node: %d", name, n)
 		}
+	}
+	var jobs []string
+	db.Model(&models.Job{}).Pluck("id", &jobs)
+	if len(jobs) != 1 || jobs[0] != "j2" {
+		t.Errorf("jobs left: %v, want only the finished one", jobs)
 	}
 	db.Model(&models.EnrollmentToken{}).Where("used_by = ?", "old").Count(&n)
 	if n != 0 {

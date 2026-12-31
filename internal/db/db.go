@@ -70,6 +70,7 @@ func Init(dsn string) (*gorm.DB, error) {
 		&models.Node{},
 		&models.Heartbeat{},
 		&models.NodeOutage{},
+		&models.RemovedNode{},
 		&models.NodeSample{},
 		&models.AppOutage{},
 		&models.Job{},

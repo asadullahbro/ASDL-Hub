@@ -29,7 +29,7 @@ type removal struct {
 func removalEnv(t *testing.T, online bool) (*NodeService, *gorm.DB, func(query, role string) (int, removal)) {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
-	db := testutil.NewDB(t, &models.Node{}, &models.Project{}, &models.WireGuardPeer{}, &models.NodeSSHKey{}, &models.NodeOutage{},
+	db := testutil.NewDB(t, &models.Node{}, &models.RemovedNode{}, &models.Project{}, &models.WireGuardPeer{}, &models.NodeSSHKey{}, &models.NodeOutage{},
 		&models.NodeSample{}, &models.Heartbeat{}, &models.Job{}, &models.Setting{}, &models.EnrollmentToken{}, &models.Container{}, &models.Deployment{})
 	sqlDB, _ := db.DB()
 	sqlDB.SetMaxOpenConns(1) // SQLite's shared memory refuses to read while another connection writes
@@ -112,8 +112,8 @@ func TestRemove_UninstallsTheAgent(t *testing.T) {
 	if !during.Online || !during.Maintenance || count(db, &models.NodeOutage{}) != 0 {
 		t.Errorf("while waiting: online %v, maintenance %v, outages %d", during.Online, during.Maintenance, count(db, &models.NodeOutage{}))
 	}
-	if count(db, &models.Node{}) != 0 || count(db, &models.Job{}) != 0 {
-		t.Error("the node or its job is still there")
+	if count(db, &models.Node{}) != 0 || count(db, &models.RemovedNode{}) != 1 {
+		t.Error("the node is still there, or not remembered")
 	}
 }
 
@@ -136,8 +136,8 @@ func TestRemove_AgentDoesNotAnswer(t *testing.T) {
 	if code != http.StatusOK || *res.Uninstalled || !strings.Contains(res.Note, "didn't answer") {
 		t.Fatalf("got %d %+v", code, res)
 	}
-	if count(db, &models.Node{}) != 0 || count(db, &models.Job{}) != 0 {
-		t.Error("the node or its job is still there")
+	if count(db, &models.Node{}) != 0 || count(db, &models.RemovedNode{}) != 1 {
+		t.Error("the node is still there, or not remembered")
 	}
 }
 

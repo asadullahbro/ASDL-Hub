@@ -595,6 +595,7 @@ For the command line, run: asdl-hub help
 		{
 			viewer.GET("/nodes", nodeService.List)
 			viewer.GET("/nodes/uptime", nodeService.Uptime)
+			viewer.GET("/nodes/removed", nodeService.ListRemoved)
 			viewer.GET("/advice", adviceService.List)
 			viewer.GET("/system", adviceService.Hub)
 			viewer.GET("/nodes/:id/details", nodeService.GetNodeDetails)
@@ -703,6 +704,9 @@ For the command line, run: asdl-hub help
 		protected.DELETE("/nodes/:id", middleware.RequireRole(models.RoleAdmin), func(c *gin.Context) {
 			nodeService.Remove(c, wireGuardService.RemoveNodePeers)
 		})
+		// Admin only - what is left of removed nodes
+		protected.POST("/nodes/:id/restore-history", middleware.RequireRole(models.RoleAdmin), nodeService.RestoreHistory)
+		protected.DELETE("/nodes/removed/:id", middleware.RequireRole(models.RoleAdmin), nodeService.ForgetRemoved)
 
 		// Admin only - Enrollment token management
 		adminEnrollment := protected.Group("/enrollment")
