@@ -6,6 +6,7 @@ import (
 	"log"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/asdl/hub/internal/notify"
@@ -19,10 +20,15 @@ import (
 
 type NodeService struct {
 	db *gorm.DB
+
+	// removing holds the IDs of nodes being removed, so the sweeper doesn't report them offline.
+	removing sync.Map
+
+	uninstallWait, uninstallPoll, uninstallSettle time.Duration // see agent_uninstall.go; tests shorten them
 }
 
 func NewNodeService(db *gorm.DB) *NodeService {
-	return &NodeService{db: db}
+	return &NodeService{db: db, uninstallWait: uninstallWait, uninstallPoll: uninstallPoll, uninstallSettle: uninstallSettle}
 }
 
 // NodeByAddress finds the node a mesh request came from, by the address of
@@ -197,7 +203,11 @@ func (s *NodeService) Heartbeat(c *gin.Context) {
 	node.HealthScore = healthScore
 	node.LastCheck = time.Now()
 
-	s.db.Save(&node)
+	// Not Save: that would bring back a node removed since it was read above, and end maintenance started since.
+	if res := s.db.Select("*").Omit("maintenance", "maintenance_since", "maintenance_by").Updates(&node); res.Error == nil && res.RowsAffected == 0 {
+		c.JSON(http.StatusNotFound, gin.H{"error": "node not found"})
+		return
+	}
 
 	heartbeat := models.Heartbeat{
 		NodeID:      node.ID,
@@ -503,6 +513,7 @@ const HeartbeatTimeout = 90 * time.Second
 func (s *NodeService) StartOfflineSweeper() {
 	started := time.Now()
 	openOutagesForOfflineNodes(s.db)
+	s.cancelLeftoverUninstalls()
 	go func() {
 		ticker := time.NewTicker(15 * time.Second)
 		for now := range ticker.C {
@@ -522,9 +533,13 @@ func (s *NodeService) sweepOffline(now, started time.Time) {
 	s.db.Where("online = ?", true).Find(&nodes)
 
 	for _, node := range nodes {
+		if _, removing := s.removing.Load(node.ID); removing {
+			continue
+		}
 		if now.Sub(node.LastHeartbeat) > HeartbeatTimeout {
-			node.Online = false
-			s.db.Save(&node)
+			if res := s.db.Model(&node).Update("online", false); res.Error == nil && res.RowsAffected == 0 {
+				continue // removed meanwhile
+			}
 			openOutage(s.db, &node)
 			log.Printf("🔴 Node %s marked offline (last heartbeat: %v)", node.Hostname, node.LastHeartbeat)
 			msg := fmt.Sprintf("No heartbeat from %s for %s. Its apps move to other nodes if they stop answering.", node.Hostname, now.Sub(node.LastHeartbeat).Round(time.Second))
@@ -546,21 +561,79 @@ func (s *NodeService) sweepOffline(now, started time.Time) {
 // peers are removed (so an agent still running there is cut off), and so is
 // everything recorded against it: SSH keys, enrollment token, containers,
 // heartbeats and jobs. A node that still runs apps can't be removed; move
-// them first.
+// them first. With ?uninstall=true an online node's agent is first asked to
+// uninstall itself; the node is removed whether that works or not.
 func (s *NodeService) Remove(c *gin.Context, removePeers func(publicKey, vpnIP string) error) {
 	var node models.Node
 	if err := s.db.First(&node, "id = ?", c.Param("id")).Error; err != nil {
 		c.JSON(http.StatusNotFound, gin.H{"error": "node not found"})
 		return
 	}
-	var apps []string
-	s.db.Model(&models.Project{}).Where("node_id = ?", node.ID).Order("name").Pluck("name", &apps)
-	if len(apps) > 0 {
-		c.JSON(http.StatusConflict, gin.H{
-			"error": fmt.Sprintf("%s still runs %s; move them to another node first", node.Hostname, strings.Join(apps, ", ")),
-			"apps":  apps,
-		})
+	if _, busy := s.removing.LoadOrStore(node.ID, true); busy {
+		c.JSON(http.StatusConflict, gin.H{"error": node.Hostname + " is already being removed"})
 		return
+	}
+	defer s.removing.Delete(node.ID)
+
+	refuse := func(why string, apps []string) {
+		c.JSON(http.StatusConflict, gin.H{"error": why, "apps": apps})
+	}
+	stillRuns := func(apps []string) string {
+		return fmt.Sprintf("%s still runs %s; move them to another node first", node.Hostname, strings.Join(apps, ", "))
+	}
+	if apps := s.appsOn(node.ID); len(apps) > 0 {
+		refuse(stillRuns(apps), apps)
+		return
+	}
+
+	uninstalled, note := false, "The agent is still on the machine."+uninstallByHand
+	if c.Query("uninstall") == "true" && !node.Online {
+		note = node.Hostname + " is offline, so its agent could not be uninstalled." + uninstallByHand
+	} else if c.Query("uninstall") == "true" {
+		// The Hub's server gives every response 15 seconds; this one waits for the agent first.
+		_ = http.NewResponseController(c.Writer).SetWriteDeadline(time.Now().Add(s.uninstallWait + s.uninstallSettle + 15*time.Second))
+
+		// No new apps from here on. Then look again, also for apps on their way here.
+		takesAppsAgain := func() {
+			if !node.Maintenance { // as it was before the removal
+				s.setRemovalMaintenance(&node, false)
+			}
+		}
+		if !node.Maintenance {
+			if err := s.setRemovalMaintenance(&node, true); err != nil {
+				c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+				return
+			}
+		}
+		arriving := func() bool {
+			apps := s.appsArrivingOn(node.ID)
+			if len(apps) > 0 {
+				takesAppsAgain()
+				refuse(fmt.Sprintf("%s is being deployed to %s; wait for that, then move it to another node", strings.Join(apps, ", "), node.Hostname), apps)
+			}
+			return len(apps) > 0
+		}
+		if arriving() {
+			return
+		}
+
+		uninstalled, note = s.uninstallAgent(&node)
+
+		// An app can still have been put here by hand meanwhile.
+		if apps := s.appsOn(node.ID); len(apps) > 0 {
+			why := stillRuns(apps)
+			if uninstalled {
+				why += ". Its agent is already uninstalled, so the node goes offline"
+			} else {
+				takesAppsAgain()
+			}
+			refuse(why, apps)
+			return
+		}
+		// With the agent gone such a deploy never starts, and the app stays where it was.
+		if !uninstalled && arriving() {
+			return
+		}
 	}
 
 	var peer models.WireGuardPeer
@@ -584,8 +657,14 @@ func (s *NodeService) Remove(c *gin.Context, removePeers func(publicKey, vpnIP s
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
-	log.Printf("🗑️ Node %s (%s) removed", node.Hostname, node.VPNIP)
-	c.JSON(http.StatusOK, gin.H{"removed": node.Hostname})
+	result := gin.H{"removed": node.Hostname, "uninstalled": uninstalled}
+	if uninstalled {
+		log.Printf("🗑️ Node %s (%s) removed, agent uninstalled", node.Hostname, node.VPNIP)
+	} else {
+		result["uninstall_note"] = note
+		log.Printf("🗑️ Node %s (%s) removed, agent not uninstalled: %s", node.Hostname, node.VPNIP, note)
+	}
+	c.JSON(http.StatusOK, result)
 }
 
 // GoingAway handles POST /nodes/:id/going-away: the node's agent is stopping on purpose (someone stopped the

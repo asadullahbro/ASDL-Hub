@@ -76,6 +76,8 @@ const (
 	JobTypeFailoverStop  = "failover_stop"
 	JobTypeImagePull     = "image_pull"
 	JobTypeImagePush     = "image_push"
+	// JobTypeAgentUninstall asks the agent to uninstall itself, when its node is removed.
+	JobTypeAgentUninstall = "agent_uninstall"
 )
 
 // AppScope is the Scope of a job that works on one app (project).
