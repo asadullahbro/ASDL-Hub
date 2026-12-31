@@ -232,6 +232,9 @@ install_dependencies() {
             command -v curl &>/dev/null || BREW_INSTALL+=("curl")
             command -v jq   &>/dev/null || BREW_INSTALL+=("jq")
             if [ ${#BREW_INSTALL[@]} -gt 0 ]; then
+                if [ "$ARCH" = "x86_64" ]; then
+                    echo "   On an Intel Mac Homebrew may have to build these itself: allow 15 minutes"
+                fi
                 brew install "${BREW_INSTALL[@]}" < /dev/null
             fi
             ;;

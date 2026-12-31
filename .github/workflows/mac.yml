@@ -19,7 +19,7 @@ jobs:
           - os: macos-latest
           - os: macos-15-intel
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 50
     env:
       HOMEBREW_NO_AUTO_UPDATE: 1
       HOMEBREW_NO_INSTALL_CLEANUP: 1
@@ -38,6 +38,20 @@ jobs:
         run: cd agent && go vet ./... && go test ./...
       - name: The update job's script
         run: go test ./internal/nodes -run AgentUpdate
+      # Only the Intel machines can run a virtual machine, which Docker on a Mac needs
+      - name: Docker
+        if: matrix.os == 'macos-15-intel'
+        run: |
+          cd "$(mktemp -d)"
+          curl -fsSL https://download.docker.com/mac/static/stable/x86_64/docker-28.5.1.tgz | tar xz
+          sudo install docker/docker /usr/local/bin/docker
+          LIMA=$(curl -fsSL -H "Authorization: Bearer ${{ github.token }}" https://api.github.com/repos/lima-vm/lima/releases/latest | jq -r .tag_name)
+          curl -fsSL "https://github.com/lima-vm/lima/releases/download/$LIMA/lima-${LIMA#v}-Darwin-x86_64.tar.gz" | sudo tar xz -C /usr/local
+          sudo curl -fsSL -o /usr/local/bin/colima https://github.com/abiosoft/colima/releases/latest/download/colima-Darwin-x86_64
+          sudo chmod +x /usr/local/bin/colima
+          colima start --vm-type vz --mount-type virtiofs --mount /Users:w --cpu 2 --memory 4
+          docker version
+          echo "REAL_DOCKER=1" >> "$GITHUB_ENV"
       - name: Install and use it
         # The latest release's version, so it doesn't replace itself with that one
         run: |
