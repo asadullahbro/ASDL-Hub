@@ -38,6 +38,8 @@ rollback() {
             2>/dev/null || true
     fi
 
+    if [ -n "${SSH_KEY_ADDED:-}" ]; then remove_ssh_key "$SSH_PUBLIC_KEY"; fi
+
     case "$OS" in
         linux)
             systemctl stop "$AGENT_SERVICE" 2>/dev/null || true
@@ -322,13 +324,42 @@ enroll_with_hub() {
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 # STEP 8: Add SSH key
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+config_dir() {
+    case "$OS" in
+        linux) echo "/etc/asdl/${HUB_SLUG}" ;;
+        darwin) echo "/usr/local/etc/asdl/${HUB_SLUG}" ;;
+    esac
+}
+
+sudo_if_mac() {
+    if [ "$OS" = "darwin" ]; then sudo "$@"; else "$@"; fi
+}
+
+# remove_ssh_key <public key>: takes exactly this line out of authorized_keys
+remove_ssh_key() {
+    KEYS="$(eval echo "~${SSH_USER}")/.ssh/authorized_keys"
+    if [ -z "$1" ] || ! grep -qxF "$1" "$KEYS" 2>/dev/null; then return 0; fi
+    KEPT=$(mktemp) || return 0
+    # 1: no other keys. Anything else (a full disk) must not cost the user their own keys.
+    if grep -vxF "$1" "$KEYS" > "$KEPT" || [ $? -eq 1 ]; then
+        cat "$KEPT" > "$KEYS" # keeps the file's owner and mode
+    fi
+    rm -f "$KEPT"
+}
+
 add_ssh_key() {
     if [ -n "$SSH_PUBLIC_KEY" ] && [ "$SSH_PUBLIC_KEY" != "null" ]; then
         echo ""
         echo "Adding SSH key for terminal access..."
         SSH_HOME=$(eval echo "~${SSH_USER}")
         mkdir -p "${SSH_HOME}/.ssh"
+        remove_ssh_key "$(sudo_if_mac sed -n 2p "$(config_dir)/hub-ssh-key" 2>/dev/null || true)" # an earlier install's
+        # A last line without a line end would swallow the new key
+        if [ -s "${SSH_HOME}/.ssh/authorized_keys" ] && [ -n "$(tail -c1 "${SSH_HOME}/.ssh/authorized_keys")" ]; then
+            echo >> "${SSH_HOME}/.ssh/authorized_keys"
+        fi
         echo "$SSH_PUBLIC_KEY" >> "${SSH_HOME}/.ssh/authorized_keys"
+        SSH_KEY_ADDED=1
         chmod 700 "${SSH_HOME}/.ssh"
         chmod 600 "${SSH_HOME}/.ssh/authorized_keys"
         chown -R "${SSH_USER}:${SSH_USER}" "${SSH_HOME}/.ssh" 2>/dev/null || true
@@ -402,6 +433,10 @@ EOF
             sudo chmod 600 "/usr/local/etc/asdl/${HUB_SLUG}/agent.conf"
             ;;
     esac
+
+    # For the day this agent is uninstalled: whose authorized_keys got which key
+    printf '%s\n%s\n' "$SSH_USER" "$SSH_PUBLIC_KEY" | sudo_if_mac tee "$(config_dir)/hub-ssh-key" > /dev/null
+    sudo_if_mac chmod 600 "$(config_dir)/hub-ssh-key"
 
     echo "Agent config saved"
 }
