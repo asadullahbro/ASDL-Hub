@@ -209,9 +209,10 @@ export const api = {
   getNodeConnection: (id: string): Promise<NodeConnection> =>
     request<NodeConnection>(`/nodes/${id}/connection`),
 
-  // Admin: forget a node (its apps must have moved off it first).
-  removeNode: (id: string): Promise<{ removed: string }> =>
-    request<{ removed: string }>(`/nodes/${id}`, { method: 'DELETE' }),
+  // Admin: forget a node (its apps must have moved off it first). With uninstall, the Hub waits up to 45 seconds
+  // for the node's agent to uninstall itself first.
+  removeNode: (id: string, uninstall: boolean): Promise<{ removed: string; uninstalled?: boolean; uninstall_note?: string }> =>
+    request(`/nodes/${id}?uninstall=${uninstall}`, { method: 'DELETE' }),
 
   setNodeMaintenance: (id: string, enabled: boolean): Promise<MaintenanceResult> =>
     request<MaintenanceResult>(`/nodes/${id}/maintenance`, {

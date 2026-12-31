@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useRef, useState, useCallback } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import {
@@ -33,6 +33,7 @@ import { NodeMetrics } from '@/components/nodes/NodeMetrics';
 import { NodeMaintenance } from '@/components/nodes/NodeMaintenance';
 import { NodeParallelJobs } from '@/components/nodes/NodeParallelJobs';
 import { useAuth } from '@/components/providers/AuthProvider';
+import { useNotice } from '@/components/providers/NoticeProvider';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Button } from '@/components/ui/Button';
 import { Badge, StatusBadge } from '@/components/ui/Badge';
@@ -136,16 +137,31 @@ export default function NodeDetailPage() {
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [removeError, setRemoveError] = useState<string | null>(null);
+  const [keepAgent, setKeepAgent] = useState(false);
+  const uninstall = !!node?.online && !keepAgent; // only an agent that is online can be asked
+  const showNotice = useNotice();
+  const onPage = useRef(true);
+  useEffect(() => {
+    onPage.current = true;
+    return () => {
+      onPage.current = false;
+    };
+  }, []);
 
   const removeNode = async () => {
     if (!node) return;
     setRemoving(true);
     setRemoveError(null);
     try {
-      await api.removeNode(node.id);
-      router.push('/nodes');
+      const res = await api.removeNode(node.id, uninstall);
+      if (res.uninstalled) showNotice('ok', `Removed ${node.hostname} and uninstalled its agent.`);
+      else showNotice('warn', `Removed ${node.hostname}. ${res.uninstall_note ?? ''}`);
+      // It can take a while: don't pull someone back who went elsewhere meanwhile.
+      if (onPage.current) router.push('/nodes');
     } catch (err) {
-      setRemoveError(err instanceof Error ? err.message : 'Could not remove the node');
+      const message = err instanceof Error ? err.message : 'Could not remove the node';
+      if (!onPage.current) showNotice('warn', `${node.hostname} was not removed: ${message}`);
+      setRemoveError(message);
       setRemoving(false);
     }
   };
@@ -184,10 +200,11 @@ export default function NodeDetailPage() {
   }, [id]);
 
   useEffect(() => {
+    if (removing) return; // the node is about to be gone
     loadAll();
     const interval = setInterval(loadAll, 15000);
     return () => clearInterval(interval);
-  }, [loadAll]);
+  }, [loadAll, removing]);
 
   if (loading) {
     return <div className="flex items-center justify-center h-96 text-sm text-text-secondary">Loading…</div>;
@@ -323,7 +340,7 @@ export default function NodeDetailPage() {
             projects.length > 0
               ? `Move ${projects.map(p => p.name).join(', ')} to another node first.`
               : node.online
-                ? 'Forgets this node: its WireGuard access, keys and history. Its agent is cut off from the Hub; uninstall it on the machine.'
+                ? 'Forgets this node: its WireGuard access, keys and history. The Hub can uninstall its agent from the machine first.'
                 : 'Forgets this node: its WireGuard access, keys and history. Do this when the machine is gone for good.'
           }
           actions={
@@ -338,20 +355,47 @@ export default function NodeDetailPage() {
         <Modal
           title={`Remove ${node.hostname}?`}
           size="sm"
-          onClose={() => setConfirmRemove(false)}
+          onClose={() => !removing && setConfirmRemove(false)}
           footer={
             <>
-              <Button variant="ghost" onClick={() => setConfirmRemove(false)}>Cancel</Button>
-              <Button variant="danger" icon={Trash2} loading={removing} onClick={removeNode}>Remove node</Button>
+              <Button variant="ghost" disabled={removing} onClick={() => setConfirmRemove(false)}>Cancel</Button>
+              <Button variant="danger" icon={Trash2} loading={removing} onClick={removeNode}>
+                {!removing ? 'Remove node' : uninstall ? 'Uninstalling the agent…' : 'Removing…'}
+              </Button>
             </>
           }
         >
           <p className="text-sm text-text-secondary">
-            The Hub forgets {node.hostname} ({node.vpn_ip}): its WireGuard access, SSH keys, heartbeat history and waiting jobs.
-            {node.online && ' It is online now, so its agent is cut off from the Hub; uninstall the agent on that machine afterwards.'} To use it
+            The Hub forgets {node.hostname} ({node.vpn_ip}): its WireGuard access, SSH keys, heartbeat history and waiting jobs. To use it
             again later, add it as a new node.
           </p>
-          {removeError && <div className="text-sm text-status-red">{removeError}</div>}
+          <div className="space-y-1.5">
+            <label className={`flex items-center gap-2 text-sm ${node.online ? 'text-text-primary' : 'text-text-muted'}`}>
+              <input
+                type="checkbox"
+                checked={uninstall}
+                disabled={!node.online || removing}
+                onChange={e => setKeepAgent(!e.target.checked)}
+                aria-describedby="uninstall-help"
+              />
+              Also uninstall the agent from the machine
+            </label>
+            <p id="uninstall-help" className="pl-5 text-xs text-text-secondary">
+              {uninstall ? (
+                'Docker, other containers and app data stay on the machine.'
+              ) : (
+                <>
+                  {node.online ? 'The agent stays on the machine, cut off from the Hub.' : 'The node is offline, so the Hub can’t reach its agent.'} To
+                  uninstall it, run <code className="font-mono text-text-primary">sudo asdl-agent uninstall</code> on the machine. Docker, other
+                  containers and app data stay.
+                </>
+              )}
+            </p>
+          </div>
+          {removing && uninstall && (
+            <p role="status" className="text-xs text-text-secondary">Waiting for the agent. This can take up to 45 seconds.</p>
+          )}
+          {removeError && <div role="alert" className="text-sm text-status-red">{removeError}</div>}
         </Modal>
       )}
     </div>

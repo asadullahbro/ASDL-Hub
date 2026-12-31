@@ -6,6 +6,7 @@ const JOB_TYPES: Record<string, string> = {
   failover_start: 'Failover',
   migrate_start: 'Move',
   agent_update: 'Agent update',
+  agent_uninstall: 'Uninstall agent',
   container_stop: 'Stop container',
   container_start: 'Start container',
   container_restart: 'Restart container',
