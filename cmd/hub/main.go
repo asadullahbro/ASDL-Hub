@@ -28,6 +28,7 @@ import (
 	"github.com/asdl/hub/internal/cli"
 	"github.com/asdl/hub/internal/db"
 	"github.com/asdl/hub/internal/embeddedpg"
+	"github.com/asdl/hub/internal/hubbackup"
 	"github.com/asdl/hub/internal/hubplugins"
 	"github.com/asdl/hub/internal/mcp"
 	"github.com/asdl/hub/internal/models"
@@ -193,6 +194,7 @@ For the command line, run: asdl-hub help
 	if snapshotURL == "" && os.Getenv("WG_HUB_IP") != "" {
 		snapshotURL = fmt.Sprintf("http://%s:%d", os.Getenv("WG_HUB_IP"), cfg.Server.Port)
 	}
+	nodeURL := strings.TrimRight(snapshotURL, "/")
 	if strings.EqualFold(os.Getenv("SNAPSHOTS"), "off") {
 		snapshotURL = ""
 	}
@@ -203,6 +205,9 @@ For the command line, run: asdl-hub help
 	} else {
 		log.Println("📸 Plugin snapshots are off (set WG_HUB_IP or SNAPSHOT_URL to turn them on)")
 	}
+
+	hubBackups := hubbackup.New(database, hubbackup.Config{DSN: dsn, Dir: getEnv("BACKUP_DIR", "./data/hub-backups"), EnvFile: ".env",
+		Version: Version, NodeURL: nodeURL, Secret: secretsKey})
 
 	// Regenerate nginx when a deploy or project edit changes where a domain points
 	updateRoutes := func() {
@@ -392,6 +397,7 @@ For the command line, run: asdl-hub help
 			mesh.POST("/snapshots/:project/:plugin", snapshotService.Upload)
 			mesh.GET("/snapshots/:project/:plugin/meta", snapshotService.Meta)
 			mesh.GET("/snapshots/:project/:plugin/latest", snapshotService.Latest)
+			mesh.GET("/hub-backup-files/:name", hubBackups.ForNode)
 			mesh.GET("/moves/:move/resume-ok", orchestrator.NewMoveService(database).ResumeOK)
 		}
 
@@ -477,6 +483,23 @@ For the command line, run: asdl-hub help
 		UsedBy: func() ([]string, error) { return orchestrator.SnapshotUsers(database) },
 		Set:    orchestrator.SwitchSnapshots,
 	})
+	// Restoring runs without a working Hub, so the format has to be part of the Hub's own program.
+	hubPlugins.AddBuiltin(hubplugins.Builtin{
+		Manifest: pluginsdk.Manifest{ID: "hub-backup", Name: "Hub backup", Version: "1.0.0", API: pluginsdk.API,
+			Description: "An encrypted copy of the whole Hub on your own nodes every night, so you can bring it back on a new server."},
+		Page:       "/backups",
+		RemoveNote: "No new backups are made. The ones on your nodes stay there, and your recovery key still opens them.",
+		Unavailable: func() string {
+			if nodeURL != "" {
+				return ""
+			}
+			return "Nodes can't download from this Hub yet: set WG_HUB_IP or SNAPSHOT_URL and restart it."
+		},
+		UsedBy: func() ([]string, error) { return nil, nil },
+		Status: hubBackups.Info,
+		Set:    hubBackups.Switch,
+	})
+	hubBackups.Start()
 	notify.PluginTypes = hubPlugins.Channels
 	go hubPlugins.StartAll()
 	router.Any(hubplugins.PublicPath, hubPlugins.Public)
@@ -801,6 +824,17 @@ echo "Agent updated successfully"
 			hubPluginRoutes.PUT("/:id/enabled", hubPlugins.Enabled)
 			hubPluginRoutes.PUT("/:id/settings", hubPlugins.Settings)
 			hubPluginRoutes.DELETE("/:id", hubPlugins.Remove)
+		}
+		backups := protected.Group("/hub-backups")
+		backups.Use(middleware.RequireRole(models.RoleAdmin))
+		{
+			backups.GET("", hubBackups.Get)
+			backups.PUT("/nodes", hubBackups.SetNodes)
+			backups.POST("/key", hubBackups.NewKey)
+			backups.POST("/key/confirm", hubBackups.ConfirmKey)
+			backups.POST("/run", hubBackups.Run)
+			backups.POST("/stop-waiting", hubBackups.StopWaiting)
+			backups.GET("/:name/download", hubBackups.Download)
 		}
 		notifications := protected.Group("/notifications")
 		notifications.Use(middleware.RequireRole(models.RoleAdmin))

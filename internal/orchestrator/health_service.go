@@ -467,6 +467,10 @@ const failoverCooldown = 30 * time.Minute
 // node. Nodes that already failed to take it over recently are skipped; only
 // when no node is left is the project marked failed.
 func (s *HealthService) handleUnhealthyProject(project *models.Project) {
+	if WaitingForNode(s.db, project.NodeID) {
+		log.Printf("⏳ %s may still be running: its node hasn't reported since the Hub was restored, so it isn't moved", project.Name)
+		return
+	}
 	if s.plannedMoveInProgress(project) {
 		log.Printf("⏳ %s has a planned move in progress", project.Name)
 		return

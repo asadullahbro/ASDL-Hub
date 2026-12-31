@@ -151,6 +151,9 @@ func newerVersion(a, b string) bool {
 	return false
 }
 
+// Newer reports whether release a is later than release b.
+func Newer(a, b string) bool { return newerVersion(a, b) }
+
 // canSelfUpdate reports whether the upgrade helper is installed (a variable so tests can stand in for it).
 var canSelfUpdate = func() bool {
 	info, err := os.Stat(UpgradeHelper)

@@ -72,6 +72,8 @@ Hub server (run these on it, with sudo)
                               then restart the Hub
   config unset [KEY]          Remove a setting
   server status|restart|logs  The Hub's service; logs -f follows it
+  restore <backup file>       Put a backup of the whole Hub back on this server; asks for the
+                              recovery key [--check only tests the file, on any computer]
   nginx reload                Rewrite app routes and reload nginx
   nginx test|routes           Check nginx's config, or show the app routes
 
@@ -173,6 +175,8 @@ func (e *env) run(cmd string, args []string) error {
 		return e.server(args)
 	case "nginx":
 		return e.nginx(args)
+	case "restore":
+		return e.restore(args)
 	}
 
 	c, err := newClient()

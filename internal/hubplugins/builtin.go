@@ -23,6 +23,8 @@ type Builtin struct {
 	Unavailable func() string
 	// UsedBy lists the apps that depend on it. While there are any it can't be turned off.
 	UsedBy func() ([]string, error)
+	// Status is what its card says; without it, the apps that use it.
+	Status func() pluginsdk.Info
 	// Set turns the feature on or off.
 	Set func(on bool)
 }
@@ -117,7 +119,10 @@ func (b *Builtin) view(rec *models.HubPlugin) view {
 	}
 	v.Installed, v.Enabled = true, rec.Enabled
 	v.Running = rec.Enabled && v.Problem == ""
-	if apps, err := b.UsedBy(); v.Running && err == nil {
+	if v.Running && b.Status != nil {
+		info := b.Status()
+		v.Info = &info
+	} else if apps, err := b.UsedBy(); v.Running && err == nil {
 		v.Info = &pluginsdk.Info{Ready: true, Status: "Not used by any app yet"}
 		if len(apps) > 0 {
 			v.Info.Status = "Used by " + strings.Join(apps, ", ")

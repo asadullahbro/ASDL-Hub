@@ -216,6 +216,9 @@ func (s *MigrationService) EnforceMasterNode(masterNodeID string) {
 
 	targetNodeID := masterNodeID
 
+	if WaitingForNode(s.db, masterNodeID) {
+		return
+	}
 	if !master.Online || master.Maintenance {
 		// Master is offline or in maintenance, find healthiest available node
 		var healthiest models.Node
@@ -233,6 +236,9 @@ func (s *MigrationService) EnforceMasterNode(masterNodeID string) {
 	s.db.Where("node_id != ? AND health_status != ?", targetNodeID, "migrating").Find(&projects)
 
 	for _, project := range projects {
+		if WaitingForNode(s.db, project.NodeID) {
+			continue
+		}
 		log.Printf("Master node enforcement: migrating %s to %s", project.Name, targetNodeID)
 		go s.MigrateToNode(project.ID, targetNodeID)
 	}

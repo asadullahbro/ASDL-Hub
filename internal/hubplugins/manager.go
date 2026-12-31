@@ -92,8 +92,35 @@ func (m *Manager) StartAll() {
 	}
 	for _, rec := range list {
 		if rec.Enabled && m.builtin(rec.ID) == nil {
+			m.fetchMissing(&rec)
 			m.start(&rec, true)
 		}
+	}
+}
+
+// fetchMissing downloads a plugin's program again if it is gone: a Hub restored from a backup has the plugin's settings,
+// but not its program.
+func (m *Manager) fetchMissing(rec *models.HubPlugin) {
+	if _, err := os.Stat(filepath.Join(m.dir, rec.File)); !os.IsNotExist(err) {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	e, err := m.find(ctx, rec.ID)
+	if err == nil && slices.ContainsFunc(e.Scopes, func(s string) bool { return !slices.Contains(rec.Manifest.Scopes, s) }) {
+		err = errors.New("its new version wants more access; remove the plugin and install it again")
+	}
+	var file string
+	if err == nil {
+		file, err = m.download(ctx, e)
+	}
+	if err != nil {
+		log.Printf("⚠️ Plugin %s has no program, and it could not be downloaded again: %v", rec.ID, err)
+		return
+	}
+	rec.Manifest, rec.File, rec.SHA256 = e.Manifest, file, e.Files[Platform].SHA256
+	if err := m.db.Save(rec).Error; err != nil {
+		log.Printf("⚠️ Plugin %s: %v", rec.ID, err)
 	}
 }
 

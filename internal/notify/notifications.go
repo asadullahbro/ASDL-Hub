@@ -32,6 +32,7 @@ const (
 	EventNodeMaintenance = "node.maintenance"
 	EventHubUpdate       = "hub.update"
 	EventResourceAlert   = "resources.critical"
+	EventBackupFailed    = "backup.failed"
 	// EventTest is only sent by "Send test"; every channel accepts it.
 	EventTest = "test"
 )
@@ -52,6 +53,7 @@ var NotificationEvents = []NotificationEventInfo{
 	{EventNodeMaintenance, "Maintenance", "A node was put into or taken out of maintenance mode."},
 	{EventHubUpdate, "Hub updates", "A new ASDL Hub release is available."},
 	{EventResourceAlert, "Resource alerts", "A node or the Hub server is critically short of memory, swap or disk, or is thrashing."},
+	{EventBackupFailed, "Failed backups", "A backup of the Hub could not be made, or not every node has its copy."},
 }
 
 func knownEvent(id string) bool {

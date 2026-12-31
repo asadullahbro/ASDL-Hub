@@ -94,6 +94,8 @@ func Init(dsn string) (*gorm.DB, error) {
 		&models.OIDCDeployment{},
 		&models.MCPToken{},
 		&models.HubPlugin{},
+		&models.HubBackup{},
+		&models.HubBackupConfig{},
 	); err != nil {
 		return nil, err
 	}
