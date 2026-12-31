@@ -252,6 +252,12 @@ func TestWantsEvent(t *testing.T) {
 func TestEmit_DeliversOnceAndRecordsOutcome(t *testing.T) {
 	srv, got := testutil.CaptureServer(t)
 	db := testutil.NewDB(t, &models.NotificationChannel{})
+	// SQLite refuses a write while another connection reads the table; PostgreSQL, which the Hub uses, doesn't
+	conns, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	conns.SetMaxOpenConns(1)
 	s := NewNotificationService(db, "https://hub.example.com")
 	s.n.client = srv.Client()
 	t.Cleanup(func() { hubNotifications = nil })
