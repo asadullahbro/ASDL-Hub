@@ -60,7 +60,7 @@ export default function JobsPage() {
   }, [page]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    api.getNodes().then(n => setNodeNames(Object.fromEntries(n.map(x => [x.id, x.hostname])))).catch(() => {});
+    api.getNodeNames().then(setNodeNames).catch(() => {});
   }, []);
 
   const handlePageChange = (newPage: number) => {

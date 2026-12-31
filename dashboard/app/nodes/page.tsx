@@ -6,6 +6,7 @@ import { Node, NodeUptime } from '@/types';
 import { formatDuration, uptimeColor } from '@/components/nodes/NodeOutages';
 import Link from 'next/link';
 import { Activity, Cpu, Plus, RefreshCw, Server } from 'lucide-react';
+import { SameMachine } from '@/components/nodes/SameMachine';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Button } from '@/components/ui/Button';
 import { Badge, StatusBadge } from '@/components/ui/Badge';
@@ -92,6 +93,7 @@ export default function NodesPage() {
           </>
         }
       />
+      <SameMachine onRestored={loadNodes} />
 
       {nodes.length === 0 ? (
         <EmptyState>No nodes yet. Add one with the installer command from the docs.</EmptyState>

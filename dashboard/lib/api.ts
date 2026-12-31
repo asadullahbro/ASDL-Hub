@@ -43,6 +43,7 @@ import {
   NotificationChannelInput,
   SignInSession,
   Passkey,
+  RemovedNode,
 } from '@/types';
 
 export const API_BASE = typeof window !== 'undefined'
@@ -213,6 +214,17 @@ export const api = {
   // for the node's agent to uninstall itself first.
   removeNode: (id: string, uninstall: boolean): Promise<{ removed: string; uninstalled?: boolean; uninstall_note?: string }> =>
     request(`/nodes/${id}?uninstall=${uninstall}`, { method: 'DELETE' }),
+
+  getRemovedNodes: (): Promise<RemovedNode[]> => request<RemovedNode[]>('/nodes/removed'),
+  // Hostnames by node ID, also of removed nodes: their jobs are still listed.
+  getNodeNames: async (): Promise<Record<string, string>> => {
+    const [nodes, removed] = await Promise.all([api.getNodes(), api.getRemovedNodes().catch((): RemovedNode[] => [])]);
+    return Object.fromEntries([...removed.map(r => [r.id, `${r.hostname} (removed)`]), ...nodes.map(n => [n.id, n.hostname])]);
+  },
+  restoreNodeHistory: (id: string, removedId: string): Promise<{ restored: string }> =>
+    request(`/nodes/${id}/restore-history`, { method: 'POST', body: JSON.stringify({ removed_id: removedId }) }),
+  deleteRemovedNode: (removedId: string): Promise<{ status: string }> =>
+    request(`/nodes/removed/${removedId}`, { method: 'DELETE' }),
 
   setNodeMaintenance: (id: string, enabled: boolean): Promise<MaintenanceResult> =>
     request<MaintenanceResult>(`/nodes/${id}/maintenance`, {

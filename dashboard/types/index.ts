@@ -641,3 +641,14 @@ export interface AdviceReport {
   hub: { stats: HubServerStats; advice: AdviceItem[] };
   nodes: MachineAdvice[];
 }
+
+// A node that was removed; its history is kept until it is deleted or given to the same machine added again.
+export interface RemovedNode {
+  id: string;
+  hostname: string;
+  added_at: string;
+  removed_at: string;
+  jobs: number;
+  outages: number;
+  node_id?: string; // the node that looks like the same machine
+}

@@ -25,14 +25,14 @@ export default function DashboardPage() {
   const loadData = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
     try {
-      const [statsData, jobsResponse, nodes] = await Promise.all([
+      const [statsData, jobsResponse, names] = await Promise.all([
         api.getStats(),
         api.getJobs(1, 8),
-        api.getNodes().catch((): Node[] => []),
+        api.getNodeNames().catch(() => ({})),
       ]);
       setStats(statsData);
       setJobs(jobsResponse.data ?? []);
-      setNodeNames(Object.fromEntries((nodes ?? []).map(n => [n.id, n.hostname])));
+      setNodeNames(names);
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load data');

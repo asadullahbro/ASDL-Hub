@@ -30,6 +30,8 @@ import { NodeConnection } from '@/components/nodes/NodeConnection';
 import { NodeOutages } from '@/components/nodes/NodeOutages';
 import { NodeAdvice } from '@/components/nodes/NodeAdvice';
 import { NodeMetrics } from '@/components/nodes/NodeMetrics';
+import { SameMachine } from '@/components/nodes/SameMachine';
+import { hubBackupApi } from '@/lib/hubBackups';
 import { NodeMaintenance } from '@/components/nodes/NodeMaintenance';
 import { NodeParallelJobs } from '@/components/nodes/NodeParallelJobs';
 import { useAuth } from '@/components/providers/AuthProvider';
@@ -139,6 +141,11 @@ export default function NodeDetailPage() {
   const [removeError, setRemoveError] = useState<string | null>(null);
   const [keepAgent, setKeepAgent] = useState(false);
   const uninstall = !!node?.online && !keepAgent; // only an agent that is online can be asked
+  const [keepsBackups, setKeepsBackups] = useState(false);
+  useEffect(() => {
+    if (!confirmRemove) return;
+    hubBackupApi.get().then(b => setKeepsBackups(b.nodes.some(n => n.id === id && n.chosen))).catch(() => {});
+  }, [confirmRemove, id]);
   const showNotice = useNotice();
   const onPage = useRef(true);
   useEffect(() => {
@@ -255,6 +262,7 @@ export default function NodeDetailPage() {
           </>
         }
       />
+      <SameMachine nodeId={node.id} onRestored={loadAll} />
       <TerminalModal nodeId={terminalNodeId} nodeName={node.hostname} onClose={() => setTerminalNodeId(null)} />
 
       <Card>
@@ -340,8 +348,8 @@ export default function NodeDetailPage() {
             projects.length > 0
               ? `Move ${projects.map(p => p.name).join(', ')} to another node first.`
               : node.online
-                ? 'Forgets this node: its WireGuard access, keys and history. The Hub can uninstall its agent from the machine first.'
-                : 'Forgets this node: its WireGuard access, keys and history. Do this when the machine is gone for good.'
+                ? 'Forgets this node: its WireGuard access and keys. The Hub can uninstall its agent from the machine first.'
+                : 'Forgets this node: its WireGuard access and keys. Do this when the machine is gone for good.'
           }
           actions={
             <Button variant="danger" icon={Trash2} disabled={projects.length > 0} onClick={() => setConfirmRemove(true)}>
@@ -366,9 +374,14 @@ export default function NodeDetailPage() {
           }
         >
           <p className="text-sm text-text-secondary">
-            The Hub forgets {node.hostname} ({node.vpn_ip}): its WireGuard access, SSH keys, heartbeat history and waiting jobs. To use it
-            again later, add it as a new node.
+            The Hub forgets {node.hostname} ({node.vpn_ip}): its WireGuard access, SSH keys and waiting jobs. Its
+            finished jobs, outages and graphs stay, so it can have them back if you add it again.
           </p>
+          {keepsBackups && (
+            <p className="text-sm text-status-yellow">
+              The Hub keeps backups on this node. Without it there is one copy less: choose another node on the Backups page.
+            </p>
+          )}
           <div className="space-y-1.5">
             <label className={`flex items-center gap-2 text-sm ${node.online ? 'text-text-primary' : 'text-text-muted'}`}>
               <input

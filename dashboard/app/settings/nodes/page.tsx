@@ -7,7 +7,7 @@ import { StatusBadge } from '@/components/ui/Badge';
 import { Field, Modal } from '@/components/ui/Modal';
 import { AdminOnly, Input, List, Row, failed, useSettingsToast } from '@/components/settings/common';
 import { api } from '@/lib/api';
-import { EnrollmentToken, Node, PlacementState, RebalanceMove } from '@/types';
+import { EnrollmentToken, Node, PlacementState, RebalanceMove, RemovedNode } from '@/types';
 
 function Enrollment() {
   const { toast } = useSettingsToast();
@@ -337,6 +337,75 @@ function AgentUpdate({ nodes }: { nodes: Node[] }) {
   );
 }
 
+function RemovedNodes() {
+  const { toast } = useSettingsToast();
+  const [removed, setRemoved] = useState<RemovedNode[]>([]);
+  const [deleting, setDeleting] = useState<RemovedNode | null>(null);
+  const [busy, setBusy] = useState('');
+
+  const load = () => api.getRemovedNodes().then(setRemoved).catch(() => {});
+  useEffect(() => {
+    load();
+  }, []);
+  if (removed.length === 0) return null;
+
+  const run = async (id: string, action: () => Promise<unknown>, done: string) => {
+    setBusy(id);
+    try {
+      await action();
+      setDeleting(null);
+      await load();
+      toast('ok', done);
+    } catch (err) {
+      toast('err', failed(err));
+    } finally {
+      setBusy('');
+    }
+  };
+
+  return (
+    <Card title="Removed nodes" description="Their history is kept. Add a machine again under the same name and it can have it back.">
+      <List>
+        {removed.map(r => (
+          <Row key={r.id}>
+            <div className="flex-1 min-w-0">
+              <div className="text-xs font-medium text-text-primary font-mono">{r.hostname}</div>
+              <div className="text-xs text-text-secondary mt-0.5">
+                Removed {new Date(r.removed_at).toLocaleString()}, {r.jobs} jobs and {r.outages} outages
+              </div>
+            </div>
+            {r.node_id && (
+              <Button loading={busy === r.id && !deleting} onClick={() => run(r.id, () => api.restoreNodeHistory(r.node_id!, r.id), `${r.hostname} has its history back`)}>
+                Restore to {r.hostname}
+              </Button>
+            )}
+            <Button variant="danger" onClick={() => setDeleting(r)}>Delete history</Button>
+          </Row>
+        ))}
+      </List>
+      {deleting && (
+        <Modal
+          title={`Delete the history of ${deleting.hostname}?`}
+          size="sm"
+          onClose={() => setDeleting(null)}
+          footer={
+            <>
+              <Button variant="ghost" onClick={() => setDeleting(null)}>Cancel</Button>
+              <Button variant="danger" loading={busy === deleting.id} onClick={() => run(deleting.id, () => api.deleteRemovedNode(deleting.id), 'History deleted')}>
+                Delete history
+              </Button>
+            </>
+          }
+        >
+          <p className="text-sm text-text-secondary">
+            Its jobs with their logs, its outages and its graphs are deleted for good. The deploys of your apps stay.
+          </p>
+        </Modal>
+      )}
+    </Card>
+  );
+}
+
 function NodesSettingsBody() {
   const [nodes, setNodes] = useState<Node[]>([]);
   useEffect(() => {
@@ -348,6 +417,7 @@ function NodesSettingsBody() {
       <MasterNode nodes={nodes} />
       <Placement />
       <AgentUpdate nodes={nodes} />
+      <RemovedNodes />
     </>
   );
 }
