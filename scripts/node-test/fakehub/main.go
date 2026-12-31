@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"golang.org/x/crypto/curve25519"
 	"golang.zx2c4.com/wireguard/conn"
@@ -26,6 +27,7 @@ import (
 const port = 18080
 
 var mu sync.Mutex
+var enrolls atomic.Int32 // each enrollment gets an SSH key of its own
 
 func main() {
 	work := os.Args[1]
@@ -77,7 +79,7 @@ func main() {
 			w.WriteHeader(http.StatusCreated)
 			json.NewEncoder(w).Encode(map[string]any{
 				"node_id": "node-1", "assigned_ip": "10.77.0.2", "hub_wireguard_public_key": base64.StdEncoding.EncodeToString(public),
-				"hub_wireguard_endpoint": "127.0.0.1:51999", "ssh_public_key": "", "hub_vpn_ip": "10.77.0.1",
+				"hub_wireguard_endpoint": "127.0.0.1:51999", "ssh_public_key": fmt.Sprintf("ssh-rsa AAAAtest%d\n", enrolls.Add(1)), "hub_vpn_ip": "10.77.0.1",
 				"hub_port": port, "wireguard_network": "10.77.0.0/24"})
 			return
 		case strings.HasSuffix(p, "/heartbeat"):

@@ -65,6 +65,12 @@ nothing_left() {
     if sudo sh -c 'ls /usr/local/bin/.asdl-agent.* "${TMPDIR:-/tmp}"/asdl-agent.*' 2>/dev/null; then fail "$1 left its download"; fi
 }
 
+AK=$HOME/.ssh/authorized_keys
+mkdir -p "$HOME/.ssh"; chmod 700 "$HOME/.ssh"
+printf 'ssh-ed25519 AAAAmine me@home' >"$AK"; chmod 600 "$AK" # no line end, as people leave it
+hub_keys() { grep -c "^ssh-rsa AAAAtest[0-9]*$" "$AK" || true; }
+only_my_key() { [ "$(cat "$AK")" = "ssh-ed25519 AAAAmine me@home" ] || fail "$1 left authorized_keys with: $(cat "$AK")"; }
+
 # 1. Installs that fail
 if $INSTALL "$W/install.sh" >"$W/install-1.log" 2>&1; then fail "an install without a download succeeded"; fi
 nothing_left "an install without a download"
@@ -79,6 +85,7 @@ sed 's|^start_service$|false|' "$W/install.sh" >"$W/install-broken.sh"
 if $INSTALL "$W/install-broken.sh" >"$W/install-3.log" 2>&1; then fail "the broken installer succeeded"; fi
 grep node-1 "$W/rollbacks" >/dev/null || fail "the Hub was not told about the failed install"
 nothing_left "an install that failed at the last step"
+only_my_key "a failed install"
 pass "installs that fail are undone, here and on the Hub"
 
 # 2. The install, with a stub docker
@@ -92,6 +99,7 @@ $INSTALL "$W/install.sh" >"$W/install.log" 2>&1 || fail "the install failed"
 until_ok 90 more_beats 0 || fail "no heartbeat after the install"
 [ "$(ls -ln "$BIN" | awk '{print $1, $3}' | tr -d @+.)" = "-rwxr-xr-x 0" ] || fail "the agent's program is not root's alone: $(ls -ln "$BIN")"
 [ ! -s "$W/forbidden-calls" ] || fail "the installer used $(cat "$W/forbidden-calls")"
+[ "$(hub_keys)" = 1 ] && grep -qx "ssh-ed25519 AAAAmine me@home" "$AK" || fail "authorized_keys: $(cat "$AK")"
 pass "installed without Homebrew, jq or WireGuard's tools; heartbeats arrive"
 
 BEAT=$(tail -1 "$W/heartbeats")
@@ -179,6 +187,7 @@ KEY=$(jq -r .wireguard_public_key <(tail -1 "$W/enrolled"))
 $INSTALL "$W/install.sh" >"$W/reinstall.log" 2>&1 || fail "installing again failed"
 [ "$(jq -r .wireguard_public_key <(tail -1 "$W/enrolled"))" != "$KEY" ] && wait_beat && handshake || fail "no heartbeat after installing again"
 if [ -z "$MAC" ] && systemctl is-enabled "wg-quick@$IFACE" >/dev/null 2>&1; then fail "wg-quick is still enabled"; fi
+[ "$(hub_keys)" = 1 ] || fail "installing again left the old SSH key: $(cat "$AK")"
 pass "installing again replaces the node's tunnel"
 
 # 6. The command line
@@ -187,4 +196,28 @@ sudo "$BIN" service logs -n 5 | grep . >/dev/null || fail "asdl-agent service lo
 sudo "$BIN" doctor | tee "$W/doctor.log" || true
 grep "WireGuard tunnel is up" "$W/doctor.log" >/dev/null || fail "doctor doesn't see the tunnel"
 pass "asdl-agent works on the command line"
+
+# 7. Uninstalling, asked by the Hub and then by hand
+gone() { ! sudo test -e "$UNIT" && ! sudo test -e "$BIN" && no_ip; }
+uninstalled() {
+    until_ok 60 gone || fail "$1: the agent is still here"
+    sleep 12 # long enough for a service manager to bring it back
+    nothing_left "$1"; only_my_key "$1"
+    if pgrep -f "asdl-agent-$SLUG" >/dev/null; then fail "$1: it still runs: $(pgrep -fl "asdl-agent-$SLUG")"; fi
+    if [ -L /usr/local/bin/asdl-agent ]; then fail "$1 left the asdl-agent link"; fi
+    sudo test -d /var/lib/asdl/plugins/t || fail "$1 deleted app data"
+}
+jq -n --arg k "$(grep AAAAtest "$AK")" --arg u "$(id -un)" '{id: "bye-1", type: "agent_uninstall", status: "running", command: "exit 1",
+    environment: ["ASDL_SSH_PUBLIC_KEY=" + $k, "ASDL_SSH_USER=" + $u]}' >"$W/new-job"; mv "$W/new-job" "$W/jobs/bye-1"
+until_ok 60 result bye-1 || fail "the uninstall was never reported"
+[ "$(jq -r 'select(.job_id == "bye-1") | .status' "$W/results")" = completed ] || fail "the uninstall failed: $(grep bye-1 "$W/results")"
+uninstalled "removing the node on the Hub"
+pass "the Hub can uninstall the agent"
+$INSTALL "$W/install.sh" >"$W/install-after.log" 2>&1 && wait_beat || fail "installing after an uninstall failed"
+if sudo "$BIN" uninstall </dev/null >"$W/uninstall-no.log" 2>&1; then fail "it uninstalled without being told yes"; fi
+sudo test -e "$BIN" || fail "it uninstalled without being told yes"
+sudo "$BIN" uninstall --yes >"$W/uninstall.log" 2>&1 || fail "asdl-agent uninstall: $(cat "$W/uninstall.log")"
+cat "$W/uninstall.log"
+uninstalled "asdl-agent uninstall"
+pass "asdl-agent uninstall removes everything but the apps"
 echo "All node checks passed on $(uname -sm)"
