@@ -25,13 +25,9 @@ ls /opt/homebrew/bin/wg-quick /usr/local/bin/wg-quick 2>/dev/null || brew instal
 command -v jq >/dev/null || brew install jq
 mkdir -p "$W/release" "$W/jobs"
 
-# The Hub's end of the tunnel
-KEY=$(wg genkey)
-sudo mkdir -p /etc/wireguard
-printf '[Interface]\nPrivateKey = %s\nAddress = 10.77.0.1/32\nListenPort = 51999\nTable = off\n' "$KEY" | sudo tee /etc/wireguard/hubsim.conf >/dev/null
-sudo env PATH="$PATH" wg-quick up /etc/wireguard/hubsim.conf >"$W/hubsim.log" 2>&1 || fail "the test's own tunnel did not start"
-sudo env PATH="$PATH" python3 scripts/mac-test/fakehub.py "$W" $PORT "$(echo "$KEY" | wg pubkey)" "$(sudo cat /var/run/wireguard/hubsim.name)" >"$W/fakehub.log" 2>&1 &
-until_ok 15 curl -sf http://127.0.0.1:$PORT/health || fail "the stand-in Hub did not start"
+(cd scripts/mac-test/fakehub && go build -o "$W/fakehub" .)
+"$W/fakehub" "$W" >"$W/fakehub.log" 2>&1 &
+until_ok 15 curl -sf http://127.0.0.1:$PORT/ || fail "the stand-in Hub did not start"
 
 echo token >"$W/token"
 sed -e "s|HUB_URL=\"%s\"|HUB_URL=\"http://127.0.0.1:$PORT\"|" -e "s|</dev/tty|<$W/token|" \
