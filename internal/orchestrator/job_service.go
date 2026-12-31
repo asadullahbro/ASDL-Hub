@@ -231,6 +231,12 @@ func (s *JobService) Complete(c *gin.Context) {
 		return
 	}
 
+	// An agent uninstalls itself once this is accepted, and the Hub has already told someone that it didn't.
+	if job.Type == models.JobTypeAgentUninstall && job.Status == models.JobStatusCancelled {
+		c.JSON(http.StatusConflict, gin.H{"error": "the Hub no longer waits for this uninstall"})
+		return
+	}
+
 	job.Status = req.Status
 	job.Logs = req.Logs
 	job.ExitCode = req.ExitCode

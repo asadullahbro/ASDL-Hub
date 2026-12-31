@@ -175,3 +175,25 @@ func TestJobComplete_RepeatIsIgnored(t *testing.T) {
 		t.Errorf("the repeat overwrote the job: logs %q", j.Logs)
 	}
 }
+
+// The Hub has told someone that the agent stays, so an agent that answers later must not uninstall itself.
+func TestJobComplete_RefusesALateUninstall(t *testing.T) {
+	svc, db := newJobTestService(t)
+	db.Create(&models.Node{ID: "n1", Hostname: "mac-mini", VPNIP: "10.100.0.2"})
+	db.Create(&models.Job{ID: "late", NodeID: "n1", Type: models.JobTypeAgentUninstall, Status: models.JobStatusCancelled})
+	db.Create(&models.Job{ID: "ontime", NodeID: "n1", Type: models.JobTypeAgentUninstall, Status: models.JobStatusRunning})
+	for id, want := range map[string]int{"late": http.StatusConflict, "ontime": http.StatusOK} {
+		c, w := testutil.NewContext(http.MethodPost, "/jobs/"+id+"/complete", `{"status":"completed"}`)
+		c.Params = gin.Params{{Key: "id", Value: id}}
+		c.Set("vpn_ip", "10.100.0.2")
+		svc.Complete(c)
+		if w.Code != want {
+			t.Errorf("%s: got %d, want %d", id, w.Code, want)
+		}
+	}
+	var j models.Job
+	db.First(&j, "id = ?", "late")
+	if j.Status != models.JobStatusCancelled {
+		t.Errorf("the late report changed the job to %s", j.Status)
+	}
+}
