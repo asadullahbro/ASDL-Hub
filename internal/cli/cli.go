@@ -54,6 +54,8 @@ Nodes
                               1 to 8, 1 for one at a time, auto for its hardware's share
   node remove <node>          Uninstall a node's agent and forget the node for good (move
                               its apps off first) [--keep-agent leaves the agent installed]
+  node restore-history <node>  Give a node that was removed and added again its jobs, outages,
+                              graphs and place in the Hub's backups back
 
 AI access (MCP)
   mcp scopes                  What each scope of an MCP token allows
@@ -255,8 +257,11 @@ func (e *env) run(cmd string, args []string) error {
 		if len(args) >= 2 && args[0] == "set" {
 			return e.nodeSet(c, args[1], args[2:])
 		}
+		if len(args) == 2 && args[0] == "restore-history" {
+			return e.restoreHistory(c, args[1])
+		}
 		if len(args) < 2 || args[0] != "remove" {
-			return usageError{"expected asdl-hub node set <node> parallel-jobs=N|auto, or node remove <node> [--keep-agent] [--yes]"}
+			return usageError{"expected asdl-hub node set <node> parallel-jobs=N|auto, node remove <node> [--keep-agent] [--yes], or node restore-history <node>"}
 		}
 		yes, keepAgent := e.yes, false
 		var name string

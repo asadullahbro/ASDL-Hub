@@ -990,6 +990,35 @@ func (e *env) whoami(c *client) error {
 	return nil
 }
 
+// restoreHistory gives a node the history of the removed node that looks like the same machine.
+func (e *env) restoreHistory(c *client, name string) error {
+	n, err := c.findNode(name)
+	if err != nil {
+		return err
+	}
+	var removed []struct {
+		ID       string `json:"id"`
+		Hostname string `json:"hostname"`
+		NodeID   string `json:"node_id"`
+		Jobs     int    `json:"jobs"`
+		Outages  int    `json:"outages"`
+	}
+	if err := c.do("GET", "/nodes/removed", nil, &removed); err != nil {
+		return err
+	}
+	for _, r := range removed {
+		if r.NodeID != n.ID {
+			continue
+		}
+		if err := c.do("POST", "/nodes/"+n.ID+"/restore-history", map[string]string{"removed_id": r.ID}, nil); err != nil {
+			return err
+		}
+		fmt.Fprintf(e.out, "%s has its history back: %d jobs, %d outages, its graphs and the date it was first added.\n", n.Hostname, r.Jobs, r.Outages)
+		return nil
+	}
+	return fmt.Errorf("no node called %s was removed before this one was added", n.Hostname)
+}
+
 // removeNode forgets a node. The Hub has an online node's agent uninstall itself first, unless keepAgent.
 func (e *env) removeNode(c *client, name string, yes, keepAgent bool) error {
 	n, err := c.findNode(name)
@@ -1007,7 +1036,7 @@ func (e *env) removeNode(c *client, name string, yes, keepAgent bool) error {
 				state = "ONLINE: its agent will be cut off from the Hub"
 			}
 		}
-		fmt.Fprintf(e.out, "Remove %s (%s, %s)? Its WireGuard access, keys and history go too. [y/N] ", n.Hostname, n.VPNIP, state)
+		fmt.Fprintf(e.out, "Remove %s (%s, %s)? Its WireGuard access and keys go; its history stays for if you add it again. [y/N] ", n.Hostname, n.VPNIP, state)
 		var answer string
 		fmt.Fscanln(os.Stdin, &answer)
 		if a := strings.ToLower(strings.TrimSpace(answer)); a != "y" && a != "yes" {
