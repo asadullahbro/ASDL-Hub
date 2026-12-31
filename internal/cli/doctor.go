@@ -228,7 +228,7 @@ func (e *env) doctorNodes(r *report, c *client, nodes []node, apps []project) {
 		var fixes []string
 		if conn.WGHandshake != nil && !conn.WGHandshake.IsZero() && time.Since(*conn.WGHandshake) > 3*time.Minute {
 			problems = append(problems, "WireGuard handshake "+ago(*conn.WGHandshake))
-			fixes = append(fixes, "On "+n.Hostname+": sudo wg show; check the Hub's UDP port is open in its cloud firewall")
+			fixes = append(fixes, "On "+n.Hostname+": sudo asdl-agent tunnel; check the Hub's UDP port is open in its cloud firewall")
 		}
 		if conn.SSHError != "" {
 			problems = append(problems, "terminal won't open: "+conn.SSHError)

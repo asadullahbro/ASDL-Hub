@@ -127,10 +127,11 @@ func (e *env) restore(args []string) error {
 
   Sign in as before: %s
 
-  Now, once the domain points here and UDP port %s is open, restart each node, or only its tunnel:
-    sudo systemctl restart wg-quick@%s
+  Now make the domain point here and open UDP port %s. Nodes added since Hub v0.30.1 find it within minutes.
+  Restart older ones, or only their tunnel:
+    sudo systemctl restart 'wg-quick@asdl-*'
   Until then a node keeps looking for the old server. Its apps go on running, and are not started elsewhere meanwhile.
-`, ok, a.CreatedAt.UTC().Format("2 January 2006, 15:04 UTC"), hubbackup.EnvValue(a.Env, "PUBLIC_URL"), hubbackup.EnvValue(a.Env, "WG_PORT"), a.Interface)
+`, ok, a.CreatedAt.UTC().Format("2 January 2006, 15:04 UTC"), hubbackup.EnvValue(a.Env, "PUBLIC_URL"), hubbackup.EnvValue(a.Env, "WG_PORT"))
 	return nil
 }
 
